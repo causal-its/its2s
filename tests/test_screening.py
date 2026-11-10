@@ -20,7 +20,7 @@ from its2s.models.families import FAMILIES
 from its2s.records import canonical_json
 from its2s.screening import mase_period, screen, screen_candidate
 from its2s.search import nest_params, sample_settings
-from its2s.settings import _deep_merge
+from its2s.records import _deep_merge
 
 from test_design import _design, _frame
 

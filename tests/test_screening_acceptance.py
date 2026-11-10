@@ -1,11 +1,10 @@
 # Description: Acceptance tests for step 1 (its2s.screen_models) that need a
-#   fresh Python process, the written records on disk, or the old tuning path:
+#   fresh Python process or the written records on disk:
 #   a candidate re-screened alone in a new interpreter reproduces its sealed
 #   entry byte for byte; the written design record's declared_at precedes the
 #   candidates record's first_fit_at, and no family fit can run before that
-#   stamp; and screening agrees float for float with tune_model on the
-#   equivalent start-anchored fold layout. Real arima and prophet_xgb fits on
-#   synthetic data, at a few settings each.
+#   stamp. Real arima and prophet_xgb fits on synthetic data, at a few
+#   settings each.
 # Usage: pytest tests/test_screening_acceptance.py
 # Dependencies: pytest, numpy, pandas, pmdarima, prophet, xgboost
 
@@ -20,7 +19,6 @@ import subprocess
 import sys
 import warnings
 
-import pandas as pd
 import pytest
 
 import its2s.check as check
@@ -31,13 +29,10 @@ from its2s.candidates_record import RECORD_DIR
 from its2s.design import DesignWarning, declare_design
 from its2s.design_record import RECORD_DIR as DESIGN_DIR
 from its2s.design_record import RECORD_FILE as DESIGN_FILE
-from its2s.models.families import get_family
 from its2s.records import canonical_json
-from its2s.screening import screen_candidate, utc_now
-from its2s.search import nest_params
-from its2s.tuning import tune_model
+from its2s.screening import utc_now
 
-from test_design import EVENT, _design, _frame
+from test_design import _design, _frame
 from test_screening import _fake_family
 
 FAMILIES = (("arima", 2), ("prophet_xgb", 3))
@@ -164,52 +159,3 @@ def test_no_fit_starts_before_first_fit_at(tmp_path, monkeypatch):
         cands = screen_models(declared, data=_frame())
     assert len(entered) == cands.multiplicity["n_fits"]
     assert declared.declared_at < cands.first_fit_at <= min(entered)
-
-
-# ---------------------------------------------------------------------------
-# Agreement with the old tuning path
-# ---------------------------------------------------------------------------
-
-def _old_path(handoff, df, cid):
-    """tune_model on the start-anchored layout that equals the sealed folds.
-
-    With no skip, a first training portion the size of the sealed first
-    fold's, evaluation slices of the sealed width, and the CV capped at the
-    training window's end, the old layout cuts exactly the sealed folds,
-    provided the training window starts at the series' first row.
-    """
-    cand = handoff["candidates"][cid]
-    family, spec = cand["family"], get_family(cand["family"])
-    split = handoff["splits"][cand["split"]]
-    folds = handoff["combinations"][f"{cand['split']}/{cand['cv']}"]["folds"]
-    assert pd.Timestamp(split["train"]["start"]) == pd.to_datetime(df["week"]).min()
-    overrides = {"data": {"date_col": "week", "target_col": "deaths",
-                          "covariate_cols": []}}
-    if spec.seed_param is not None:
-        # The family's own random state, which screening sets to the
-        # candidate's seed, reaches the old path through config_overrides.
-        node = overrides.setdefault("models", {}).setdefault(family, {})
-        *path, leaf = spec.seed_param
-        for key in path:
-            node = node.setdefault(key, {})
-        node[leaf] = cand["seed"]
-    return tune_model(df, EVENT, family, n_trials=cand["n_trials"], n_folds=len(folds),
-                      split_method="observations", test_obs=folds[0]["evaluate"]["n"],
-                      min_train_obs=folds[0]["train"]["n"], skip_obs=0,
-                      cv_end_date=split["train"]["end"], config_overrides=overrides,
-                      seed=cand["seed"])
-
-
-@pytest.mark.parametrize("family", [name for name, _ in FAMILIES])
-def test_screening_agrees_with_tune_model(tmp_path, family):
-    df = _frame()
-    handoff = _declare(tmp_path).to_dict()["handoff"]
-    (cid,) = [c for c, e in handoff["candidates"].items() if e["family"] == family]
-    new = screen_candidate(handoff, df, cid)
-    old = _old_path(handoff, df, cid)
-    # Every trial, not only the best: identical floats in the same order.
-    assert [t["mean_rmse"] for t in new["search"]] == list(old.trials_df["mean_rmse"])
-    assert new["best"]["trial"] == int(old.trials_df["mean_rmse"].idxmin())
-    assert new["best"]["mean_rmse"] == old.best_rmse
-    chosen = new["search"][new["best"]["trial"]]["setting"]
-    assert nest_params(chosen) == old.best_params

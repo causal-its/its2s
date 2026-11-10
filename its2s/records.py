@@ -1,12 +1,14 @@
 # Description: What every sealed step record shares: the canonical JSON form,
 #   the seal (a hash of the record's own content), the on-disk JSON text, the
-#   read-only view of a loaded record, and the all-or-nothing directory write.
+#   read-only view of a loaded record, the all-or-nothing directory write, and
+#   the nested-dict merge that lays a family's settings over its defaults.
 #   The design record (step 0) and the candidates record (step 1) both use
 #   these, so a record sealed by one step is checked by the same code in the
 #   next. File names and record fields stay with each record's own module.
 # Usage: from its2s.records import seal_record, seal_matches, record_json
 # Dependencies: none beyond the standard library
 
+import copy
 import hashlib
 import json
 import os
@@ -182,3 +184,14 @@ def stamped_on(record_file, key, directory):
     except (OSError, ValueError, KeyError, TypeError):
         mtime = os.path.getmtime(directory)
         return datetime.fromtimestamp(mtime, tz=timezone.utc).date().isoformat()
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    """Recursively merge override into base, returning a new dict."""
+    merged = copy.deepcopy(base)
+    for key, value in override.items():
+        if key in merged and isinstance(merged[key], dict) and isinstance(value, dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = copy.deepcopy(value)
+    return merged

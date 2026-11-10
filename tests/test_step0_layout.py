@@ -366,9 +366,7 @@ class TestOrigins:
 class TestMoved:
 
     def test_derive_seed_moved_unchanged(self):
-        from its2s.batch.seed_manager import derive_seed as old
         from its2s.seeds import derive_seed
-        assert old is derive_seed
         # Pinned from batch/seed_manager.py at 8213060.
         assert derive_seed(42, "series_a") == 2976165223
 

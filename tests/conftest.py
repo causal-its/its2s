@@ -9,8 +9,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from its2s.settings import load_config
-
 
 # ---------------------------------------------------------------------------
 # Shared helpers (imported by test_its2s.py and test_models.py)
@@ -260,49 +258,8 @@ def make_intervention_at_boundary(position="start", seed=42):
 
 
 # ---------------------------------------------------------------------------
-# Helper: mock BootstrapCIResult for unit-testing excess/output modules
-# ---------------------------------------------------------------------------
-
-def make_mock_bootstrap_result(n_dates=60, n_sim=10, intervention_idx=30,
-                               base_predicted=100.0, actual_shift=10.0, seed=42,
-                               freq="D"):
-    """Create a synthetic BootstrapCIResult without running MBB."""
-    from its2s.bootstrap.base import BootstrapCIResult
-
-    rng = np.random.default_rng(seed)
-    dates = pd.date_range("2021-01-01", periods=n_dates, freq=freq)
-    predicted = np.full(n_dates, base_predicted) + rng.normal(0, 2, n_dates)
-    actual = predicted.copy()
-    actual[intervention_idx:] += actual_shift
-    pred_matrix = predicted[:, None] + rng.normal(0, 3, (n_dates, n_sim))
-    conf_lo = np.percentile(pred_matrix, 2.5, axis=1)
-    conf_hi = np.percentile(pred_matrix, 97.5, axis=1)
-    return BootstrapCIResult(
-        dates=dates.values,
-        actual=actual,
-        predicted=predicted,
-        conf_lo=conf_lo,
-        conf_hi=conf_hi,
-        pred_matrix=pred_matrix,
-        n_successful=n_sim,
-        ci_method="quantile",
-        ci_level=0.95,
-    )
-
-
-# ---------------------------------------------------------------------------
 # Pytest fixtures
 # ---------------------------------------------------------------------------
-
-@pytest.fixture(scope="session")
-def default_config():
-    return load_config()
-
-
-@pytest.fixture(scope="session")
-def fast_config():
-    return load_config(overrides={"bootstrap": {"n_sim": 10, "n_jobs": 1}})
-
 
 @pytest.fixture(scope="session")
 def daily_series():

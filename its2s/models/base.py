@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 import numpy as np
 
 from ..seasonality import Seasonality
-from ..settings import _deep_merge
+from ..records import _deep_merge
 from .families import FamilySpec
 
 _FAMILY_FILE = "family.json"

@@ -37,9 +37,8 @@ from .fitting import (Columns, FitClock, error_line, fit_family, mase_period,
                       selected_structure, utc_now, verify_data)
 from .metrics.error_metrics import compute_metrics
 from .models.families import get_family, load_family_class, resolve_space
-from .records import atomic_directory, canonical_json, record_json
+from .records import _deep_merge, atomic_directory, canonical_json, record_json
 from .search import nest_params, sample_settings
-from .settings import _deep_merge
 
 logger = logging.getLogger(__name__)
 

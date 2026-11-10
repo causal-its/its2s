@@ -10,17 +10,7 @@
 import copy
 
 from .models.families import FAMILIES
-
-
-def _deep_merge(base: dict, override: dict) -> dict:
-    """Recursively merge override into base, returning a new dict."""
-    merged = copy.deepcopy(base)
-    for key, value in override.items():
-        if key in merged and isinstance(merged[key], dict) and isinstance(value, dict):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = copy.deepcopy(value)
-    return merged
+from .records import _deep_merge
 
 
 # The old path's seasonal keys, resolved per training window by
