@@ -40,9 +40,6 @@ _NP_FAST_PARAMS = {
     "learning_rate": 0.01,
 }
 
-_FAST = {"bootstrap": {"n_sim": 10, "n_jobs": 1}}
-_NP_FAST = {**_FAST, "models": {"neuralprophet": _NP_FAST_PARAMS}}
-
 
 def declared(freq_alias, *cycles):
     """The Seasonality a directly constructed test model carries: the given
@@ -242,19 +239,6 @@ def make_outlier_series(n_pre=1095, n_post=365, n_outliers=10, seed=42):
     outlier_idx = rng.choice(n_pre, size=n_outliers, replace=False)
     df.loc[outlier_idx, "y"] *= 10
     return df, intervention_date, effect
-
-
-def make_intervention_at_boundary(position="start", seed=42):
-    """Series where intervention is at the very start or end."""
-    n = 500
-    rng = np.random.default_rng(seed)
-    dates = pd.date_range("2019-01-01", periods=n, freq="D")
-    y = 100 + 0.01 * np.arange(n) + rng.normal(0, 3, n)
-    df = pd.DataFrame({"ds": dates, "y": y})
-    if position == "start":
-        return df, dates[0]
-    else:
-        return df, dates[-1]
 
 
 # ---------------------------------------------------------------------------

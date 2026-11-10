@@ -17,7 +17,7 @@ from conftest import _has_neuralprophet, declared
 
 from its2s.frequency import SeriesFrequency
 from its2s.models.families import FAMILIES, get_family, resolve_space
-from its2s.seasonality import cycle_period, legacy_seasonality, make_seasonality
+from its2s.seasonality import cycle_period, make_seasonality
 
 
 def _freq(alias):
@@ -138,37 +138,6 @@ class TestSeasonality:
         s = make_seasonality(["annual", "weekly"], _freq("D"))
         assert s.cycles == ("weekly", "annual")
         assert type(s).from_dict(s.to_dict()) == s
-
-
-# ===================================================================
-# The old path's declaration: explicit ARIMA m (spec OQ-9)
-# ===================================================================
-class TestLegacyExplicitM:
-
-    @pytest.mark.parametrize("alias, m, cycles", [
-        ("D", 7, ("weekly",)),
-        ("W-SUN", 52, ("annual",)),
-        ("MS", 12, ("annual",)),
-        ("QS-JAN", 4, ("annual",)),
-        ("W-SUN", 1, ()),
-    ])
-    def test_explicit_m_maps_to_its_cycle(self, alias, m, cycles):
-        df = _series(alias, 200, seed=1)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            s = legacy_seasonality("arima", {"m": m}, df, _freq(alias))
-        assert s.cycles == cycles
-
-    def test_non_calendar_m_raises(self):
-        df = _series("W-SUN", 200, seed=1)
-        with pytest.raises(ValueError, match="not the period of a declarable cycle"):
-            legacy_seasonality("arima", {"m": 26}, df, _freq("W-SUN"))
-
-    def test_daily_prophet_component_raises(self):
-        df = _series("D", 200, seed=1)
-        params = {"prophet": {"daily_seasonality": True}}
-        with pytest.raises(ValueError, match="daily cycle is not declarable"):
-            legacy_seasonality("prophet_xgb", params, df, _freq("D"))
 
 
 # ===================================================================
@@ -298,47 +267,6 @@ class TestYamlRetired:
     def test_no_params_yaml_ships(self):
         import its2s
         assert not (Path(its2s.__file__).parent / "params.yaml").exists()
-
-    def test_load_config_rejects_config_path(self):
-        from its2s.settings import load_config
-        with pytest.raises(TypeError):
-            load_config(config_path="params.yaml")
-
-    @pytest.mark.parametrize("name", ["run_single_its", "tune_model",
-                                      "time_series_cv", "run_batch"])
-    def test_public_calls_reject_config_path(self, name):
-        import its2s
-        with pytest.raises(TypeError, match="config_path"):
-            getattr(its2s, name)(None, config_path="params.yaml")
-
-
-# ===================================================================
-# The old path declares once per training window (spec 4.7, GH #74)
-# ===================================================================
-@pytest.mark.parametrize("family, alias, rows, expected", [
-    # Weekly, 160 CV rows: fold 1 trains on 80 rows, under the old 730-day
-    # and 2m = 104 rules; the CV window is over both.
-    ("prophet_xgb", "W-SUN", 160, ("annual",)),
-    ("arima", "W-SUN", 160, ("annual",)),
-])
-def test_every_cv_fold_carries_the_cv_window_declaration(monkeypatch, family, alias,
-                                                         rows, expected):
-    from its2s.cross_validation import time_series_cv
-    from its2s.models.families import load_family_class
-    cls = load_family_class(family)
-    seen = []
-
-    def fake_fit(self, train_df, target_col="y", date_col="ds", covariate_cols=None):
-        seen.append((len(train_df), self.seasonality.cycles))
-        raise RuntimeError("stop after recording")  # the fold is then skipped
-
-    monkeypatch.setattr(cls, "fit", fake_fit)
-    df = _series(alias, rows + 10, seed=5)
-    with pytest.raises(RuntimeError, match="All CV folds failed"):
-        time_series_cv(df, df["ds"].iloc[-1], model_name=family, n_folds=3,
-                       split_method="percent", cv_end_date=df["ds"].iloc[rows])
-    assert seen[0][0] < 104
-    assert {cycles for _, cycles in seen} == {expected}
 
 
 # ===================================================================

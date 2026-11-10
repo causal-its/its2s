@@ -561,6 +561,17 @@ class TestSettings:
         with pytest.warns(EstimateWarning, match="9 whole blocks of 20"):
             estimate_excess(fitted, data=_frame(), n_replications=N, block_length=20)
 
+    def test_a_higher_level_gives_wider_intervals(self, fitted):
+        # The same replications under two run labels: only the level differs,
+        # so every interval at 0.99 contains the one at 0.90.
+        e90 = _est(fitted, level=0.90, run_label="level90")
+        e99 = _est(fitted, level=0.99, run_label="level99")
+        for narrow, wide in zip(e90.per_step + e90.periods, e99.per_step + e99.periods):
+            assert wide["excess_lo"] <= narrow["excess_lo"]
+            assert wide["excess_hi"] >= narrow["excess_hi"]
+        width = lambda est: np.mean([s["excess_hi"] - s["excess_lo"] for s in est.per_step])
+        assert width(e99) > width(e90)
+
 
 # ---------------------------------------------------------------------------
 # The record
