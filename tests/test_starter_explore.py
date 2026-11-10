@@ -44,7 +44,8 @@ def _starter(tmp, label="first_run"):
 
 
 def _plain(tmp, label="first_run"):
-    d = Design(_frame(), "week", "deaths", None, EVENT, 3, 42, str(tmp), label)
+    d = Design(_frame(), date_col="week", outcome_col="deaths", event_date=EVENT,
+               horizon=3, seed=42, output_dir=str(tmp), series_label=label)
     d.add_split("sp1", train_frac=0.80, primary=True)
     d.add_cv("cv1", n_folds=3, fold_eval_obs=3)
     d.add_family("prophet_xgb", n_trials=100)

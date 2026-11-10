@@ -282,7 +282,7 @@ def _numbers(z, x, freq, cycles):
 # The call
 # ---------------------------------------------------------------------------
 
-def explore(df, date_col, outcome_col, before, cycles=("annual",), transform="sqrt",
+def explore(df, date_col, outcome_col, before, *, cycles=("annual",), transform="sqrt",
             save_to=None):
     """Look at the series before declaring its design.
 
@@ -292,14 +292,14 @@ def explore(df, date_col, outcome_col, before, cycles=("annual",), transform="sq
     date_col, outcome_col : str
     before : date-like
         The boundary. Only rows strictly before it are read.
-    cycles : list of str or None
+    cycles : list of str or None, keyword only
         Candidate cycles to mark and test, a subset of ("weekly", "annual").
         None examines no cycle: the periodogram is drawn unmarked and no
         decomposition is made.
-    transform : "sqrt", "log" or None
+    transform : "sqrt", "log" or None, keyword only
         Variance stabilisation applied before everything except the series
         panel, which shows the values as given.
-    save_to : path or None
+    save_to : path or None, keyword only
         A directory to write the figure and a JSON summary into. Nothing is
         written when None.
 

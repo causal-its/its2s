@@ -33,8 +33,8 @@ from .design import _count, _verdict
 from .design_record import SCHEMA_VERSION as DESIGN_SCHEMA_VERSION
 from .design_record import DesignRecord
 from .fitting import (Columns, FitClock, error_line, fit_family, mase_period,
-                      predict_family, rows_in, seasonality_of, selected_structure,
-                      utc_now, verify_data)
+                      predict_family, refuse_withheld, rows_in, seasonality_of,
+                      selected_structure, utc_now, verify_data)
 from .metrics.error_metrics import compute_metrics
 from .models.families import get_family, load_family_class, resolve_space
 from .records import atomic_directory, canonical_json, record_json
@@ -397,7 +397,7 @@ def _check_rerun(existing, body, label):
     return existing
 
 
-def screen_models(declared, data, rerun=False):
+def screen_models(declared, data, *, rerun=False):
     """Step 1: screen every declared candidate on the training window only.
 
     In order: check the design record and that the data is the data it was
@@ -413,7 +413,7 @@ def screen_models(declared, data, rerun=False):
         From declare_design, or DesignRecord.load.
     data : pd.DataFrame
         The series the design was declared on.
-    rerun : bool
+    rerun : bool, keyword only
         Only matters when the label was already screened; see above.
 
     Returns
@@ -423,7 +423,8 @@ def screen_models(declared, data, rerun=False):
     Raises
     ------
     ScreeningError
-        Before any fit when the record or the data does not match, or when
+        Before any fit when the record names a family withheld at this
+        release, when the record or the data does not match, or when
         the label was already screened and rerun is False; after the
         recomputation when a rerun does not reproduce.
     """
@@ -431,6 +432,7 @@ def screen_models(declared, data, rerun=False):
     design = declared.to_dict()
     handoff = design["handoff"]
     label = design["label"]
+    refuse_withheld([c["family"] for c in handoff["candidates"].values()], ScreeningError)
     fp = verify_data(handoff, data, ScreeningError)
 
     target = os.path.join(handoff["output_path"], RECORD_DIR)

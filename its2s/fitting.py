@@ -2,9 +2,10 @@
 #   that stamps the first fit and counts them, the one helper through which
 #   every family fit runs, forecasting with a finite-value check, the rows of
 #   a sealed window, the declared seasonality rebuilt from a handoff, the
-#   seasonal-naive period, the span of a set of rows, and the check that the
-#   data is the data a design was sealed against. Screening, the check and
-#   the final fit all use these, so "fit a family on these rows" has one
+#   seasonal-naive period, the span of a set of rows, the check that the
+#   data is the data a design was sealed against, and the refusal of a family
+#   withheld at this release. Screening, the check and the final fit all use
+#   these, so "fit a family on these rows" has one
 #   implementation.
 # Usage: from its2s.fitting import FitClock, fit_family, predict_family, rows_in
 # Dependencies: numpy, pandas
@@ -18,6 +19,7 @@ import pandas as pd
 from .design_record import _iso, fingerprint
 from .folds import longest_cycle
 from .frequency import SeriesFrequency
+from .models.families import get_family
 from .seasonality import make_seasonality
 
 
@@ -148,6 +150,23 @@ def mase_period(seasonality):
     """
     cycle = longest_cycle(seasonality)
     return 1 if cycle is None else int(round(seasonality.periods[cycle]))
+
+
+def refuse_withheld(families, error, nothing="Nothing has been fit."):
+    """Refuse a record that names a family withheld at this release.
+
+    Step 0 will not declare such a family, but a record is sealed by a
+    content hash anyone can recompute, so every later step checks again,
+    before any fit. Raises error (the calling step's exception class) naming
+    the first withheld family, the reason and its GitHub issue, ending with
+    nothing, the sentence that says what the calling step has not done.
+    """
+    for family in dict.fromkeys(families):
+        spec = get_family(family)
+        if spec.status == "withheld":
+            raise error(
+                f"{family} is not supported in this release: {spec.withheld_reason} "
+                f"(GitHub issue {spec.withheld_issue}). {nothing}")
 
 
 def verify_data(handoff, data, error, nothing="Nothing has been fit."):

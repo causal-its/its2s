@@ -30,8 +30,9 @@ def _frame(start="2023-01-02", periods=201, freq="W-MON", seed=0):
 
 def _design(df=None, H=3, event=EVENT, tmp="results/", **kw):
     df = _frame() if df is None else df
-    return Design(df, "week", "deaths", kw.pop("covariates", None), event, H, 42,
-                  tmp, "euromomo_heat2026")
+    return Design(df, date_col="week", outcome_col="deaths", event_date=event, horizon=H,
+                  seed=42, output_dir=tmp, series_label="euromomo_heat2026",
+                  covariate_cols=kw.pop("covariates", None))
 
 
 def _contract_example(d):
@@ -140,13 +141,18 @@ class TestMisuse:
     def test_constructor_types(self):
         df = _frame()
         with pytest.raises(TypeError):
-            Design(df.to_dict(), "week", "deaths", None, EVENT, 3, 42, "r", "x")
+            Design(df.to_dict(), date_col="week", outcome_col="deaths", event_date=EVENT,
+                   horizon=3, seed=42, output_dir="r", series_label="x")
         with pytest.raises(TypeError):
-            Design(df, "week", "deaths", None, EVENT, 3.0, 42, "r", "x")
+            Design(df, date_col="week", outcome_col="deaths", event_date=EVENT,
+                   horizon=3.0, seed=42, output_dir="r", series_label="x")
         with pytest.raises(ValueError):
-            Design(df, "week", "deaths", None, EVENT, 0, 42, "r", "x")
+            Design(df, date_col="week", outcome_col="deaths", event_date=EVENT,
+                   horizon=0, seed=42, output_dir="r", series_label="x")
         with pytest.raises(TypeError):
-            Design(df, "week", "deaths", "temp", EVENT, 3, 42, "r", "x")
+            Design(df, date_col="week", outcome_col="deaths", event_date=EVENT,
+                   horizon=3, seed=42, output_dir="r", series_label="x",
+                   covariate_cols="temp")
 
     def test_data_is_copied(self):
         df = _frame()
@@ -325,7 +331,8 @@ class TestSeasonality:
 
     def test_daily_without_annual_warns(self):
         df = _frame(start="2025-01-01", periods=540, freq="D")
-        d = Design(df, "week", "deaths", None, "2026-06-01", 7, 1, "r", "x")
+        d = Design(df, date_col="week", outcome_col="deaths", event_date="2026-06-01",
+                   horizon=7, seed=1, output_dir="r", series_label="x")
         d.set_seasonality(cycles=["weekly"])
         d.add_split("sp1", test_obs=60)
         d.add_cv("cv1", n_folds=3, fold_eval_obs=7)
@@ -464,7 +471,8 @@ class TestFamilies:
 
     def test_arima_two_cycles_on_daily(self):
         df = _frame(start="2023-01-01", periods=1300, freq="D")
-        d = Design(df, "week", "deaths", None, "2026-06-01", 7, 1, "r", "x")
+        d = Design(df, date_col="week", outcome_col="deaths", event_date="2026-06-01",
+                   horizon=7, seed=1, output_dir="r", series_label="x")
         d.set_seasonality(cycles=["weekly", "annual"])
         d.add_split("sp1", test_obs=60)
         d.add_cv("cv1", n_folds=3, fold_eval_obs=7)
@@ -473,7 +481,8 @@ class TestFamilies:
 
     def test_arima_annual_on_daily(self):
         df = _frame(start="2023-01-01", periods=1300, freq="D")
-        d = Design(df, "week", "deaths", None, "2026-06-01", 7, 1, "r", "x")
+        d = Design(df, date_col="week", outcome_col="deaths", event_date="2026-06-01",
+                   horizon=7, seed=1, output_dir="r", series_label="x")
         d.add_split("sp1", test_obs=60)
         d.add_cv("cv1", n_folds=3, fold_eval_obs=7)
         d.add_family("arima", n_trials=10)
@@ -621,7 +630,9 @@ def test_preview_imports_no_heavy_library():
         "from its2s.design import Design\n"
         "df = pd.DataFrame({'week': pd.date_range('2023-01-02', periods=201, "
         "freq='W-MON'), 'deaths': np.ones(201)})\n"
-        "d = Design(df, 'week', 'deaths', None, '2026-06-22', 3, 42, 'r', 'x')\n"
+        "d = Design(df, date_col='week', outcome_col='deaths', "
+        "event_date='2026-06-22', horizon=3, seed=42, output_dir='r', "
+        "series_label='x')\n"
         "d.add_split('sp1', train_obs=129, test_obs=52)\n"
         "d.add_cv('cv1', n_folds=2, fold_eval_obs=3)\n"
         "d.add_family('arima', n_trials=10)\n"

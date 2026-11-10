@@ -22,8 +22,9 @@ from .check_record import SCHEMA_VERSION as CHECK_SCHEMA_VERSION
 from .check_record import CheckRecord
 from .fit_record import (MODEL_DIR, MODEL_PATH, RECORD_DIR, FitRecord,
                          build_record, model_files)
-from .fitting import (Columns, FitClock, fit_family, rows_in, seasonality_of,
-                      selected_structure, span_of, utc_now, verify_data)
+from .fitting import (Columns, FitClock, fit_family, refuse_withheld, rows_in,
+                      seasonality_of, selected_structure, span_of, utc_now,
+                      verify_data)
 from .models.base import _versions
 from .models.families import load_family_class
 from .records import atomic_directory, canonical_json, record_json
@@ -202,7 +203,7 @@ def _summary(rec, record_path):
     return "\n".join(lines) + "\n"
 
 
-def fit_final_model(check, data, rerun=False):
+def fit_final_model(check, data, *, rerun=False):
     """Step 3: fit the checked candidate once on every pre-event row.
 
     In order, all before the fit: check the record is a check record that
@@ -220,7 +221,7 @@ def fit_final_model(check, data, rerun=False):
         From check_selected_model, or CheckRecord.load.
     data : pd.DataFrame
         The series the design was declared on.
-    rerun : bool
+    rerun : bool, keyword only
         Only matters when the label was already fitted; see above. The
         fitted values are compared in memory only, as a digest.
 
@@ -232,11 +233,13 @@ def fit_final_model(check, data, rerun=False):
     Raises
     ------
     FitError
-        Before any fit, when the check did not pass, the data does not
+        Before any fit, when the check did not pass, the record names a
+        family withheld at this release, the data does not
         match, or the label was already fitted and rerun is False; after
         the refit, when a rerun does not reproduce. Nothing is written.
     """
     handoff = _verify_check(check)
+    refuse_withheld([handoff["candidate"]["family"]], FitError)
     fp = verify_data(handoff, data, FitError)
     label = handoff["label"]
 

@@ -32,7 +32,7 @@ from .design_record import RECORD_DIR as DESIGN_DIR
 from .design_record import RECORD_FILE as DESIGN_FILE
 from .design_record import _iso, fingerprint
 from .fitting import (Columns, FitClock, error_line, fit_family, mase_period,
-                      predict_family, rows_in, seasonality_of,
+                      predict_family, refuse_withheld, rows_in, seasonality_of,
                       selected_structure, span_of, utc_now, verify_data)
 from .metrics.error_metrics import compute_metrics
 from .models.families import load_family_class
@@ -420,7 +420,7 @@ def _record_fields(candidates, cid, rationale, body, fp, pre_fp, prior, unreadab
     }
 
 
-def check_selected_model(candidates, candidate_id, data, rationale=None,
+def check_selected_model(candidates, candidate_id, data, *, rationale=None,
                          C1=_UNSET, C2=_UNSET, C3=_UNSET):
     """Step 2: check one chosen candidate on the test window, once.
 
@@ -442,9 +442,9 @@ def check_selected_model(candidates, candidate_id, data, rationale=None,
         One id from the candidate index, of a candidate that fit.
     data : pd.DataFrame
         The series the design was declared on.
-    rationale : str, optional
+    rationale : str, optional, keyword only
         One sentence on why this candidate; stamped into the record.
-    C1, C2, C3 : float or None, optional
+    C1, C2, C3 : float or None, optional, keyword only
         A threshold to apply in place of step 0's, stamped beside it; None
         deselects the criterion. At least one must stay selected.
 
@@ -455,12 +455,14 @@ def check_selected_model(candidates, candidate_id, data, rationale=None,
     Raises
     ------
     CheckError
-        Before any fit, when the record, the data, the id or an override is
-        not acceptable, when no criterion is selected, or when this label's
+        Before any fit, when the record names a family withheld at this
+        release, when the record, the data, the id or an override is not
+        acceptable, when no criterion is selected, or when this label's
         test window has already been spent. Nothing is spent.
     """
     _verify_candidates(candidates)
     handoff = candidates.to_dict()["handoff"]
+    refuse_withheld([c["family"] for c in handoff["candidates"].values()], CheckError)
     fp = verify_data(handoff, data, CheckError)
     if not isinstance(candidate_id, str):
         raise TypeError(f"candidate_id must be a string; got {candidate_id!r}.")

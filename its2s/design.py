@@ -192,11 +192,12 @@ class Design:
 
     Parameters
     ----------
+    Every argument after data is passed by name.
+
     data : pd.DataFrame
         One row per observation. Copied here, so a later change to the
         caller's frame cannot change what is declared.
     date_col, outcome_col : str
-    covariate_cols : list of str or None
     event_date : date-like
         The first date of the post-event window; a date of the series.
     horizon : int
@@ -206,10 +207,13 @@ class Design:
     output_dir : str or path
     series_label : str
         Names this analysis; output_dir/series_label is where it is written.
+    covariate_cols : list of str or None
+        Columns entering the models beside the outcome. None, the default,
+        declares no covariates.
     """
 
-    def __init__(self, data, date_col, outcome_col, covariate_cols, event_date,
-                 horizon, seed, output_dir, series_label):
+    def __init__(self, data, *, date_col, outcome_col, event_date, horizon, seed,
+                 output_dir, series_label, covariate_cols=None):
         if not isinstance(data, pd.DataFrame):
             raise TypeError(f"data must be a pandas DataFrame; got {type(data).__name__}.")
         for name, value in (("date_col", date_col), ("outcome_col", outcome_col),
@@ -259,7 +263,7 @@ class Design:
     # -- 5.11 the starter ---------------------------------------------------
 
     @classmethod
-    def starter(cls, data, date_col, outcome_col, event_date, horizon, seed,
+    def starter(cls, data, *, date_col, outcome_col, event_date, horizon, seed,
                 output_dir, series_label, covariate_cols=None):
         """A first-run design: the plain constructor plus one split, one cv
         design and one family.
@@ -269,8 +273,10 @@ class Design:
         A convenience, not a recommended design; it is validated like any
         other and can be changed with the usual methods until it is sealed.
         """
-        design = cls(data, date_col, outcome_col, covariate_cols, event_date,
-                     horizon, seed, output_dir, series_label)
+        design = cls(data, date_col=date_col, outcome_col=outcome_col,
+                     event_date=event_date, horizon=horizon, seed=seed,
+                     output_dir=output_dir, series_label=series_label,
+                     covariate_cols=covariate_cols)
         calls = (
             ("add_split", ("sp1",), {"train_frac": 0.80, "primary": True}),
             ("add_cv", ("cv1",), {"n_folds": 3, "fold_eval_obs": horizon}),

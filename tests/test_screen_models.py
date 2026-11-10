@@ -95,6 +95,17 @@ class TestBeforeAnyFit:
         with pytest.raises(ScreeningError, match="schema version 1"):
             screen_models(old, data=_frame())
 
+    def test_a_record_naming_a_withheld_family_is_refused(self, tmp_path, no_fits):
+        # Step 0 will not declare neuralprophet; a record resealed by hand can.
+        declared = _declare(tmp_path)
+        record = declared.to_dict()
+        cid = next(iter(record["handoff"]["candidates"]))
+        record["handoff"]["candidates"][cid]["family"] = "neuralprophet"
+        forged = DesignRecord.from_dict(seal_record(record), path=declared.path)
+        with pytest.raises(ScreeningError, match=r"neuralprophet is not supported in this release: .*\(GitHub issue 53\)\. Nothing has been fit\."):
+            screen_models(forged, data=_frame())
+        assert not os.path.exists(os.path.join(_label_dir(declared), RECORD_DIR))
+
 
 # ---------------------------------------------------------------------------
 # What is written

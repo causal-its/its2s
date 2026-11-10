@@ -81,8 +81,10 @@ def family(monkeypatch):
 
 def _declare(tmp, label="heat2026", output_dir=None, sub_periods=SUB_PERIODS,
              split=(("train_obs", 129),)):
-    d = Design(_frame(), "week", "deaths", None, EVENT, H, 42,
-               str(tmp) if output_dir is None else output_dir, label)
+    d = Design(_frame(), date_col="week", outcome_col="deaths", event_date=EVENT,
+               horizon=H, seed=42,
+               output_dir=str(tmp) if output_dir is None else output_dir,
+               series_label=label)
     d.set_seasonality(cycles=["annual"])
     d.add_split("sp1", test_obs=52, primary=True, **dict(split))
     d.add_cv("cv1", n_folds=3, fold_eval_obs=6)

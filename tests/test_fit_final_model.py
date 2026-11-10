@@ -26,6 +26,7 @@ import its2s.screening as screening
 from its2s import (CheckRecord, FitError, FitRecord, SealError, fit_final_model)
 from its2s.final_fit import fit
 from its2s.fit_record import MODEL_DIR, RECORD_DIR, RECORD_FILE
+from its2s.records import seal_record
 
 from test_check_selected_model import SP1, SP2, _check, _declare
 from test_design import EVENT, _frame
@@ -149,6 +150,15 @@ class TestRefusals:
         assert '"verdict": "FAIL"' not in open(path).read()
         with pytest.raises(SealError, match="edited since it was checked"):
             CheckRecord.load(path)
+
+    def test_a_record_naming_a_withheld_family_is_refused(self, checked, no_fits):
+        # Step 0 will not declare neuralprophet; a record resealed by hand can.
+        record = checked.to_dict()
+        record["handoff"]["candidate"]["family"] = "neuralprophet"
+        forged = CheckRecord.from_dict(seal_record(record), path=checked.path)
+        with pytest.raises(FitError, match=r"neuralprophet is not supported in this release: .*\(GitHub issue 53\)\. Nothing has been fit\."):
+            _fit(forged, data=_frame())
+        assert not os.path.exists(_target(checked))
 
     def test_a_dict_is_a_type_error_naming_the_loader(self, checked, no_fits):
         with pytest.raises(TypeError, match="CheckRecord.load"):

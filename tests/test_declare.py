@@ -237,7 +237,8 @@ def test_no_fit_is_reachable(tmp_path, fits_refused):
 
 def _daily(tmp, cycles=None):
     df = _frame(start="2023-01-01", periods=1300, freq="D")
-    d = Design(df, "week", "deaths", None, "2026-06-01", 7, 1, tmp, LABEL)
+    d = Design(df, date_col="week", outcome_col="deaths", event_date="2026-06-01",
+               horizon=7, seed=1, output_dir=tmp, series_label=LABEL)
     if cycles:
         d.set_seasonality(cycles=cycles)
     d.add_split("sp1", test_obs=60)
@@ -617,7 +618,9 @@ def test_declare_imports_no_heavy_library(tmp_path):
         "from its2s.design import Design, declare_design\n"
         "df = pd.DataFrame({'week': pd.date_range('2023-01-02', periods=201, "
         "freq='W-MON'), 'deaths': np.ones(201)})\n"
-        f"d = Design(df, 'week', 'deaths', None, '2026-06-22', 3, 42, {str(tmp_path)!r}, 'x')\n"
+        "d = Design(df, date_col='week', outcome_col='deaths', "
+        "event_date='2026-06-22', horizon=3, seed=42, "
+        f"output_dir={str(tmp_path)!r}, series_label='x')\n"
         "d.add_split('sp1', train_obs=129, test_obs=52)\n"
         "d.add_cv('cv1', n_folds=2, fold_eval_obs=3)\n"
         "d.add_family('arima', n_trials=10)\n"

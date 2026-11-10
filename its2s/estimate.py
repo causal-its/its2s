@@ -29,10 +29,11 @@ from .design_record import DesignRecord, _iso
 from .final_fit import fitted_values_digest, pre_event_rows
 from .fit_record import SCHEMA_VERSION as FIT_SCHEMA_VERSION
 from .fit_record import FitRecord
-from .fitting import Columns, predict_family, rows_in, span_of, utc_now, verify_data
+from .fitting import (Columns, predict_family, refuse_withheld, rows_in, span_of,
+                      utc_now, verify_data)
 from .metrics.excess import excess_from_paths
 from .models.base import _versions
-from .models.families import get_family, startup_rows_of
+from .models.families import startup_rows_of
 from .estimate_record import (RECORD_DIR, RECORD_FILE, REPORT_FILE, EstimateRecord,
                               build_record, caveats)
 from .estimate_tables import (COUNTERFACTUAL_FILE, EXCESS_TABLE_FILE, counterfactual_table,
@@ -322,14 +323,6 @@ def _run_dir(fit, run_label):
     return run_dir
 
 
-def _refuse_withheld(family):
-    spec = get_family(family)
-    if spec.status == "withheld":
-        raise EstimateError(
-            f"{family} is not supported in this release: {spec.withheld_reason} "
-            f"(GitHub issue {spec.withheld_issue}). {NOTHING}")
-
-
 def _resolve_periods(handoff, sub_periods):
     """full_window, then the chosen sub-periods in declaration order."""
     declared = [n for n in handoff["sub_periods"] if n != FULL_WINDOW]
@@ -581,7 +574,7 @@ def estimate_excess(fit, data, *, sub_periods=None, interval_type="prediction",
     run_dir = _run_dir(fit, run_label)
     handoff = fit.to_dict()["handoff"]
     family = handoff["candidate"]["family"]
-    _refuse_withheld(family)
+    refuse_withheld([family], EstimateError, NOTHING)
     fp = verify_data(handoff, data, EstimateError, NOTHING)
     periods = _resolve_periods(handoff, sub_periods)
     _check_interval_type(interval_type)

@@ -20,10 +20,12 @@ import pytest
 
 import its2s.check as check_module
 import its2s.screening as screening
-from its2s import (CheckError, CheckRecord, SealError, check_selected_model)
+from its2s import (CandidatesRecord, CheckError, CheckRecord, SealError,
+                   check_selected_model)
 from its2s.check import CheckWarning, check, resolve_thresholds
 from its2s.check_record import RECORD_DIR, RECORD_FILE, REPORT_FILE
 from its2s.design import Design, DesignWarning, declare_design
+from its2s.records import seal_record
 
 from test_design import EVENT, _frame
 from test_screen_models import _quiet
@@ -36,7 +38,8 @@ SP2 = "prophet_xgb/sp2/cv1"
 def _declare(tmp, label="euromomo_heat2026", H=3, df=None,
              families=(("prophet_xgb", 3), ("arima", 2))):
     df = _frame() if df is None else df
-    d = Design(df, "week", "deaths", None, EVENT, H, 42, str(tmp), label)
+    d = Design(df, date_col="week", outcome_col="deaths", event_date=EVENT, horizon=H,
+               seed=42, output_dir=str(tmp), series_label=label)
     d.set_seasonality(cycles=["annual"])
     d.add_split("sp1", train_obs=129, test_obs=52, primary=True)
     d.add_split("sp2", train_end="2025-10-06", test_end="2026-06-15")
@@ -286,6 +289,16 @@ class TestRefusals:
         with pytest.raises(CheckError, match="arima/sp1/cv1 failed at screening"):
             check_selected_model(cands, "arima/sp1/cv1", data=_frame())
         assert not _spent(cands)
+
+    def test_a_record_naming_a_withheld_family_is_refused(self, screened,
+                                                          no_check_fits):
+        # Step 0 will not declare neuralprophet; a record resealed by hand can.
+        record = screened.to_dict()
+        record["handoff"]["candidates"][SP1]["family"] = "neuralprophet"
+        forged = CandidatesRecord.from_dict(seal_record(record), path=screened.path)
+        with pytest.raises(CheckError, match=r"neuralprophet is not supported in this release: .*\(GitHub issue 53\)\. Nothing has been fit\."):
+            check_selected_model(forged, SP1, data=_frame())
+        assert not _spent(screened)
 
 
 # ---------------------------------------------------------------------------
