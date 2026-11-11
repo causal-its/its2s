@@ -5,10 +5,13 @@
 #   carries the seasonal period its declaration implies (m = 52, 12, 4); a
 #   series with missing values is refused at step 0 and a constant series
 #   fails its check, so no model is fit.
-#   Each chain checks the selected candidate at the largest horizon the
-#   check's four origins allow on that series (the test window holds 4 x H
-#   rows), with C1-C3 loosened to 100 so the test isolates the chain's
-#   arithmetic and effect recovery from the check's verdict. No interval
+#   Each chain checks the selected candidate at a horizon the check's four
+#   origins allow on that series (the test window holds 4 x H rows), with
+#   C1-C3 loosened to 100 so the test isolates the chain's arithmetic and
+#   effect recovery from the check's verdict. Every completed chain is checked
+#   for its rows (the first H post-event dates, observed read from them) and
+#   its arithmetic (excess = observed - forecast, total = sum of steps); the
+#   detection tests bound the total within a factor of two of the planted one. No interval
 #   coverage is asserted: every interval is labelled not validated.
 #   neuralprophet is not run here: steps 0 to 4 refuse it while it is
 #   withheld; its direct model tests are in test_models.py.
@@ -48,9 +51,12 @@ N_REP_RECOVERY = 50
 # Thresholds no candidate fails, so every chain reaches its estimate.
 LOOSE = {"C1": 100.0, "C2": 100.0, "C3": 100.0}
 
-# Largest horizon the four check origins allow on each fixture's pre-event
-# rows. Weekly: 156 rows, and a seasonal ARIMA at m = 52 needs every fold to
-# train on at least 2m = 104 rows, so 156 - 4H - 2 x (H // 4) >= 104 gives 11.
+# A horizon the four check origins allow on each fixture's pre-event rows, the
+# same for both families. Weekly is the largest ARIMA allows: 156 rows, and a
+# seasonal ARIMA at m = 52 needs every fold to train on at least 2m = 104 rows,
+# so 156 - 4H - 2 x (H // 4) >= 104 gives 11; at 13 the training window is
+# exactly 104 rows before any fold holds rows back. The others are below the
+# largest the declaration would accept.
 H_DAILY, H_WEEKLY, H_MONTHLY, H_QUARTERLY, H_SHORT = 28, 11, 3, 1, 7
 
 # The cycles each family declares, by series: what the old "auto" defaults
@@ -92,7 +98,7 @@ def _chain(tmp, df, event, family, H, cycles, covariates=None, n_replications=N_
         check = check_selected_model(cands, f"{family}/sp1/cv1", data=df, **LOOSE)
         fit = fit_final_model(check, data=df)
         est = estimate_excess(fit, data=df, n_replications=n_replications)
-    return SimpleNamespace(check=check, fit=fit, estimate=est)
+    return SimpleNamespace(check=check, fit=fit, estimate=est, df=df, event=event)
 
 
 def _mean_step_excess(est):
@@ -104,14 +110,35 @@ def _total_excess(est):
 
 
 def _assert_complete(run, H):
-    """The chain estimated every post-event step, with finite numbers."""
+    """The chain estimated every post-event step, with finite numbers, on the
+    right rows and with the right arithmetic."""
     est = run.estimate
     assert run.check.verdict == "PASS"
     assert len(est.per_step) == H
     for s in est.per_step:
         assert np.isfinite([s["observed"], s["forecast"], s["excess"],
                             s["excess_lo"], s["excess_hi"]]).all()
-    assert np.isfinite(_total_excess(est))
+        assert s["excess_lo"] <= s["excess_hi"]
+    # The steps are the first H post-event rows, and observed is read from them.
+    post = run.df[run.df["ds"] >= pd.Timestamp(run.event)].head(H)
+    assert [s["date"] for s in est.per_step] == [d.date().isoformat() for d in post["ds"]]
+    observed = np.array([s["observed"] for s in est.per_step])
+    np.testing.assert_allclose(observed, post["y"].to_numpy(dtype=float))
+    # Excess is observed minus forecast, and the total is the sum of the steps.
+    excess = np.array([s["excess"] for s in est.per_step])
+    forecast = np.array([s["forecast"] for s in est.per_step])
+    np.testing.assert_allclose(excess, observed - forecast)
+    assert est.periods[0]["n"] == H
+    np.testing.assert_allclose(_total_excess(est), excess.sum())
+
+
+def _assert_total_near_planted(est, effect, H, family):
+    """The total excess is within a factor of two of the planted total: catches
+    a sign error, a total scaled or summed over part of the window."""
+    planted = effect * H
+    total = _total_excess(est)
+    assert 0.5 * planted < total < 2.0 * planted, (
+        f"[{family}] expected near {planted:.1f}, got {total:.2f}")
 
 
 # ===================================================================
@@ -213,7 +240,8 @@ class TestRobustness:
         df, event, _ = make_daily_series(intervention_effect=100.0, base_level=100.0,
                                          seed=3013)
         run = _chain(tmp_path, df, event, family, H_DAILY, DAILY[family])
-        assert _total_excess(run.estimate) > 0
+        _assert_complete(run, H_DAILY)
+        _assert_total_near_planted(run.estimate, 100.0, H_DAILY, family)
 
 
 # ===================================================================
@@ -267,6 +295,7 @@ class TestFamiliesCompared:
         for family in FAMILIES:
             run = _chain(tmp_path / family, df, event, family, H_DAILY, DAILY_SHORT[family])
             forecast = np.array([s["forecast"] for s in run.estimate.per_step])
+            assert len(forecast) == H_DAILY, f"[{family}] {len(forecast)} steps"
             assert np.isfinite(forecast).all(), f"[{family}] non-finite forecasts"
 
     def test_all_families_detect_large_positive_effect(self, tmp_path):
@@ -274,5 +303,4 @@ class TestFamiliesCompared:
                                          seed=5011)
         for family in FAMILIES:
             run = _chain(tmp_path / family, df, event, family, H_DAILY, DAILY_SHORT[family])
-            total = _total_excess(run.estimate)
-            assert total > 0, f"[{family}] expected a positive total, got {total:.2f}"
+            _assert_total_near_planted(run.estimate, 20.0, H_DAILY, family)

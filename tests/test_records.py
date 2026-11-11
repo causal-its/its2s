@@ -18,6 +18,20 @@ class TestDeepMerge:
         assert merged["arima"]["max_d"] == 2  # preserved
         assert merged["bootstrap"] == {"n_sim": 10}
 
+    def test_override_two_levels_deep_keeps_sibling_keys(self):
+        # A merge that recursed only one level would replace models["arima"]
+        # wholesale and lose max_d.
+        base = {"models": {"arima": {"max_p": 5, "max_d": 2}, "prophet": {"n": 1}}}
+        merged = _deep_merge(base, {"models": {"arima": {"max_p": 3}}})
+        assert merged == {"models": {"arima": {"max_p": 3, "max_d": 2},
+                                     "prophet": {"n": 1}}}
+
+    def test_new_nested_key_is_a_copy_of_the_override(self):
+        override = {"b": {"c": [1, 2]}}
+        merged = _deep_merge({"a": 1}, override)
+        merged["b"]["c"].append(3)
+        assert override == {"b": {"c": [1, 2]}}
+
     def test_new_key_is_added(self):
         assert _deep_merge({"a": 1}, {"b": {"c": 2}}) == {"a": 1, "b": {"c": 2}}
 
