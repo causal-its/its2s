@@ -96,6 +96,41 @@ class TestModelContract:
         fr = _run_quiet(clone.fit, train_test_data.train_df)
         assert isinstance(fr, FitResult)
 
+    def test_every_registered_family_is_in_the_contract(self):
+        # A family added to the registry must also be added to
+        # collect_model_params, or none of these contract tests would run on it.
+        from its2s.models.families import FAMILIES
+        missing = set(FAMILIES) - set(_MODEL_IDS)
+        if not _has_neuralprophet():
+            missing.discard("neuralprophet")
+        assert not missing, f"families outside the contract tests: {sorted(missing)}"
+
+    @pytest.mark.parametrize("name,cls,params", _MODEL_PARAMS, ids=_MODEL_IDS)
+    def test_forecast_moves_with_a_covariate(self, name, cls, params):
+        if name == "neuralprophet":
+            pytest.skip("neuralprophet reads covariates only at lags, and at the fast test "
+                        "settings its response to a shifted covariate changes sign between "
+                        "identical runs; it is withheld from the workflow, and this test "
+                        "must pass before it returns")
+        # A covariate the family is handed must reach the forecast. On a
+        # series y = 50 + 5x + noise, raising every future x by 1 must raise
+        # the forecast by at least half the true 5 on average. A family that
+        # silently drops the covariate gives an unchanged forecast. Rows a
+        # family cannot forecast (its start-up rows) are NaN and skipped.
+        rng = np.random.default_rng(1107)
+        n, beta = 300, 5.0
+        x = rng.normal(0, 1, n)
+        df = pd.DataFrame({"ds": pd.date_range("2021-01-01", periods=n, freq="D"),
+                           "y": 50 + beta * x + rng.normal(0, 1, n), "x": x})
+        train, future = df.iloc[:250], df.iloc[250:]
+        model = cls(params=params)
+        _run_quiet(model.fit, train, covariate_cols=["x"])
+        base = _run_quiet(model.predict, future, covariate_cols=["x"]).predicted
+        raised = _run_quiet(model.predict, future.assign(x=future["x"] + 1.0),
+                            covariate_cols=["x"]).predicted
+        shift = np.nanmean(np.asarray(raised, dtype=float) - np.asarray(base, dtype=float))
+        assert shift > beta / 2, f"[{name}] forecast moved by {shift:.2f} for +1 in x"
+
     @pytest.mark.parametrize("name,cls,params", _MODEL_PARAMS, ids=_MODEL_IDS)
     def test_residuals_near_zero_mean(self, name, cls, params, train_test_data):
         model = cls(params=params)

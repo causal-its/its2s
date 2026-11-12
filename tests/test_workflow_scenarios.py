@@ -42,6 +42,9 @@ pytestmark = [pytest.mark.filterwarnings("ignore::FutureWarning"),
               pytest.mark.filterwarnings("ignore::UserWarning")]
 
 FAMILIES = ("arima", "prophet_xgb")
+# The same, with the arima case marked slow: on these series it takes one and
+# a half to four minutes, which the fast CI job cannot carry. The slow job runs it.
+FAMILIES_ARIMA_SLOW = (pytest.param("arima", marks=pytest.mark.slow), "prophet_xgb")
 # Search budget per candidate, and replications per estimate: enough to form
 # an interval, few enough to keep a refit per replication affordable. The
 # recovery tests use the old harness's 50.
@@ -132,6 +135,32 @@ def _assert_complete(run, H):
     np.testing.assert_allclose(_total_excess(est), excess.sum())
 
 
+def _data_finding(error, column):
+    """The text of step 0's missing-values finding for column."""
+    found = [f.message for f in error.errors
+             if f.message.startswith(f"Column {column!r} has missing values")]
+    assert len(found) == 1, [f.message for f in error.errors]
+    return found[0]
+
+
+def _expected_gaps(df, event, H, column):
+    """'sp1 <window>: <n> (<first three dates>[ and k more])' for each window
+    _declare cuts that has a missing value in column: training is every row
+    before the test window, the test window the 4H rows before the event, the
+    post-event window the H rows from it."""
+    pre = df[df["ds"] < pd.Timestamp(event)]
+    windows = (("training", pre.iloc[:len(pre) - 4 * H]), ("test", pre.iloc[len(pre) - 4 * H:]),
+               ("post-event", df[df["ds"] >= pd.Timestamp(event)].iloc[:H]))
+    parts = []
+    for name, rows in windows:
+        missing = rows.loc[rows[column].isna(), "ds"]
+        if len(missing):
+            first = ", ".join(d.date().isoformat() for d in missing[:3])
+            more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
+            parts.append(f"sp1 {name}: {len(missing)} ({first}{more})")
+    return parts
+
+
 def _assert_total_near_planted(est, effect, H, family):
     """The total excess is within a factor of two of the planted total: catches
     a sign error, a total scaled or summed over part of the window."""
@@ -146,12 +175,12 @@ def _assert_total_near_planted(est, effect, H, family):
 # ===================================================================
 class TestDataShapes:
 
-    @pytest.mark.parametrize("family", FAMILIES)
+    @pytest.mark.parametrize("family", FAMILIES_ARIMA_SLOW)
     def test_daily(self, family, tmp_path):
         df, event, _ = make_daily_series(intervention_effect=10.0, seed=2010)
         _assert_complete(_chain(tmp_path, df, event, family, H_DAILY, DAILY[family]), H_DAILY)
 
-    @pytest.mark.parametrize("family", FAMILIES)
+    @pytest.mark.parametrize("family", FAMILIES_ARIMA_SLOW)
     def test_weekly(self, family, tmp_path):
         df, event, _ = make_weekly_series(intervention_effect=5.0, seed=2011)
         _assert_complete(_chain(tmp_path, df, event, family, H_WEEKLY, ANNUAL[family]),
@@ -169,8 +198,12 @@ class TestDataShapes:
         _assert_complete(_chain(tmp_path, df, event, family, H_QUARTERLY, ANNUAL[family]),
                          H_QUARTERLY)
 
-    @pytest.mark.parametrize("family", FAMILIES)
-    def test_with_covariates(self, family, tmp_path):
+    @pytest.mark.parametrize("family", FAMILIES_ARIMA_SLOW)
+    def test_chain_completes_with_covariates_declared(self, family, tmp_path):
+        # The chain runs end to end with covariates and records them. That the
+        # covariates reach every fit and forecast is tested in
+        # test_covariate_delivery.py; that each family uses them, in
+        # test_models.py (test_forecast_moves_with_a_covariate).
         df, event, _, covariates = make_series_with_covariates(seed=2014)
         run = _chain(tmp_path, df, event, family, H_DAILY, DAILY[family],
                      covariates=covariates)
@@ -189,10 +222,11 @@ class TestDataShapes:
 class TestARIMASeasonalPeriod:
 
     @pytest.mark.parametrize("make, seed, effect, H, m", [
-        (make_weekly_series, 1103, 5.0, H_WEEKLY, 52),
-        (make_monthly_series, 1104, 10.0, H_MONTHLY, 12),
-        (make_quarterly_series, 1105, 15.0, H_QUARTERLY, 4),
-    ], ids=["weekly_m52", "monthly_m12", "quarterly_m4"])
+        pytest.param(make_weekly_series, 1103, 5.0, H_WEEKLY, 52, id="weekly_m52",
+                     marks=pytest.mark.slow),
+        pytest.param(make_monthly_series, 1104, 10.0, H_MONTHLY, 12, id="monthly_m12"),
+        pytest.param(make_quarterly_series, 1105, 15.0, H_QUARTERLY, 4, id="quarterly_m4"),
+    ])
     def test_annual_cycle_sets_m(self, make, seed, effect, H, m, tmp_path):
         df, event, _ = make(intervention_effect=effect, seed=seed)
         run = _chain(tmp_path, df, event, "arima", H, ["annual"])
@@ -209,9 +243,27 @@ class TestRobustness:
     @pytest.mark.parametrize("family", FAMILIES)
     def test_missing_values_are_refused_at_step_0(self, family, tmp_path):
         df, event, _ = make_missing_data_series(seed=3010)
-        with pytest.raises(DesignError, match="missing values inside declared windows"):
+        with pytest.raises(DesignError, match="missing values inside declared windows") as e:
             _declare(tmp_path, df, event, family, H_DAILY, DAILY[family])
         assert not any(tmp_path.iterdir())
+        # The refusal names, for each window, how many values are missing and
+        # the first of them, counted here from the data itself.
+        message = _data_finding(e.value, "y")
+        for part in _expected_gaps(df, event, H_DAILY, "y"):
+            assert part in message, f"expected {part!r} in {message!r}"
+
+    @pytest.mark.parametrize("family", FAMILIES)
+    def test_a_missing_covariate_value_is_refused_at_step_0(self, family, tmp_path):
+        df, event, _, covariates = make_series_with_covariates(seed=2014)
+        pre = df.index[df["ds"] < pd.Timestamp(event)]
+        df.loc[pre[-10], "temperature"] = np.nan  # a row inside the test window
+        with pytest.raises(DesignError, match="missing values inside declared windows") as e:
+            _declare(tmp_path, df, event, family, H_DAILY, DAILY[family], covariates)
+        assert not any(tmp_path.iterdir())
+        message = _data_finding(e.value, "temperature")
+        assert _expected_gaps(df, event, H_DAILY, "temperature") == [
+            f"sp1 test: 1 ({df.loc[pre[-10], 'ds'].date().isoformat()})"]
+        assert f"sp1 test: 1 ({df.loc[pre[-10], 'ds'].date().isoformat()})" in message
 
     @pytest.mark.parametrize("family", FAMILIES)
     def test_very_short_series(self, family, tmp_path):
@@ -232,6 +284,11 @@ class TestRobustness:
             cands = screen_models(declared, data=df)
             check = check_selected_model(cands, f"{family}/sp1/cv1", data=df, **LOOSE)
         assert check.verdict == "FAIL"
+        # The fail is the benchmark's, not the model's: a series that never varies
+        # gives the seasonal naive zero error, so C1's ratio cannot be formed.
+        c1 = check.to_dict()["criteria"]["C1"]
+        assert c1["verdict"] == "n/a"
+        assert "the seasonal naive's error is zero" in c1["reason"]
         with _quiet(), pytest.raises(FitError, match="FAILED"):
             fit_final_model(check, data=df)
 
