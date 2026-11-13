@@ -1,6 +1,6 @@
 site_name: its2s
 site_url: https://itslab.io
-site_description: Interrupted time series counterfactual analysis with moving-block bootstrap confidence intervals
+site_description: Interrupted time series analysis that estimates an event's excess against a forecast counterfactual, in five declared steps
 repo_url: https://github.com/causal-its/its2s
 repo_name: causal-its/its2s
 edit_uri: edit/main/docs/

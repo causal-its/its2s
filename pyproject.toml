@@ -5,14 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "its2s"
 version = "0.1.0"
-description = "Modular Interrupted Time Series counterfactual analysis with MBB bootstrap CIs"
+description = "Interrupted time series analysis: estimate an event's excess against a forecast counterfactual, in five declared steps"
 requires-python = ">=3.10"
 dependencies = [
     "pandas>=2.0",
-    "pyarrow>=14.0",
     "numpy>=1.24",
     "scipy>=1.10",
-    "scikit-learn>=1.3",
     "statsmodels>=0.14",
     "pmdarima>=2.0",
     "prophet>=1.1",
@@ -21,7 +19,6 @@ dependencies = [
     "matplotlib>=3.7",
     "joblib>=1.3",
     "xxhash>=3.0",
-    "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]
