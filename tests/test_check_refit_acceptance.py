@@ -49,7 +49,7 @@ def _fit(*args, **kw):
 
 
 # ---------------------------------------------------------------------------
-# A1: a failed check cannot reach a fitted model (real families)
+# A failed check cannot reach a fitted model (real families)
 # ---------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -82,7 +82,7 @@ class TestFailedCheckCannotBeFit:
 
 
 # ---------------------------------------------------------------------------
-# A2: the computations read only their predecessor's handoff (static scan)
+# The computations read only their predecessor's handoff (static scan)
 # ---------------------------------------------------------------------------
 
 # Names under which a record object is bound anywhere in these modules, and
@@ -170,7 +170,7 @@ class TestReadsOnlyTheHandoff:
 
 
 # ---------------------------------------------------------------------------
-# A3: every fit carries the declared seasonal structure (real families)
+# Every fit carries the declared seasonal structure (real families)
 # ---------------------------------------------------------------------------
 
 DECLARED = {
@@ -219,7 +219,7 @@ def test_every_fit_carries_the_declared_seasonality(tmp_path, monkeypatch, famil
 
 
 # ---------------------------------------------------------------------------
-# A4: the whole chain twice, each in a fresh process
+# The whole chain twice, each in a fresh process
 # ---------------------------------------------------------------------------
 
 _CHAIN = """

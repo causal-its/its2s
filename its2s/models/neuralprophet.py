@@ -20,8 +20,8 @@ class NeuralProphetModel(BaseModel):
     14-week window on a weekly series. The first n_lags training rows are AR
     warmup and produce no fitted value.
 
-    Withheld at launch (GH #53, contract 5.7): the class serves the old path
-    until P11.04.07, and a fitted model cannot be saved.
+    Withheld at launch (GH #53): every workflow step refuses it, the class
+    is kept for its return, and a fitted model cannot be saved.
     """
 
     spec = get_family("neuralprophet")

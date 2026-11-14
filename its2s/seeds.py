@@ -1,6 +1,6 @@
 # Description: Deterministic seed derivation using xxhash. Every stochastic
 #   step of the workflow draws its seed from the analysis seed and a stable
-#   identifier (contract P11.04 SN-9), so adding a candidate never moves
+#   identifier, so adding a candidate never moves
 #   another candidate's seed.
 # Usage: from its2s.seeds import derive_seed
 # Dependencies: xxhash

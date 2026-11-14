@@ -64,7 +64,7 @@ def _run_file(fit, run_label):
 @pytest.fixture(scope="module", params=FAMILIES, ids=[f for f, _ in FAMILIES])
 def real(request, tmp_path_factory):
     """A real family's step 3 fit, as fit_final_model returned it (its model
-    in memory), on the contract's example series."""
+    in memory), on the worked example series."""
     family, cid = request.param
     cands = _quiet(_declare(tmp_path_factory.mktemp(family), families=((family, 2),)),
                    data=_frame())

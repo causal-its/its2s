@@ -1,5 +1,4 @@
-# Description: The check origins of step 2, declared and placed at step 0
-#   (contract P11.04 section 5.9, SN-6; spec_P11.04.03 4.3 and OQ-11). An
+# Description: The check origins of step 2, declared and placed at step 0. An
 #   origin is a grid date o: the check fit uses every row before o and
 #   forecasts o to o + H - 1. Placement under a count spaces origins evenly
 #   from the training window's end to H before the test window's end and pins
@@ -49,7 +48,7 @@ def _phase(date, cycle, unit):
 
 
 def _at_event_phase(event, seasonality):
-    """A predicate: is a grid date at the event's phase (OQ-11)?
+    """A predicate: is a grid date at the event's phase?
 
     Annual: within half a sampling interval of an anniversary of the event,
     one year back or more (month-based sampling: the same calendar month).

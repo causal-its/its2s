@@ -1,9 +1,9 @@
-# Description: Tests for the pure layout functions of step 0 (P11.04.03 C1):
+# Description: Tests for the pure layout functions of step 0:
 #   canonical windows (windows.py), the end-anchored fold layout and seasonal
 #   coverage (folds.py), check origins and the seasonal gap (origins.py), the
 #   moved seed utility (seeds.py) and the import-free ARIMA period rule.
-#   Reproduces the contract's worked examples SN-6 and SN-13 on synthetic
-#   dates (OI-16).
+#   Reproduces worked examples of origin placement and of a failed
+#   declaration on synthetic dates.
 # Usage: python -m pytest tests/test_step0_layout.py -v --tb=short
 # Dependencies: pytest, pandas, its2s
 
@@ -32,7 +32,7 @@ def _grid(start=None, end=None, periods=None, freq="W-MON"):
 
 @pytest.fixture
 def weekly():
-    """The contract's example: 181 pre-event weeks from 2023-01-02 to an event
+    """The worked example: 181 pre-event weeks from 2023-01-02 to an event
     on 2026-06-22, then 20 post-event weeks."""
     dates = _grid(start="2023-01-02", periods=201)
     assert (dates < EVENT).sum() == 181 and dates[181] == EVENT
@@ -67,7 +67,7 @@ def _errors(dates, **typed):
 class TestForms:
 
     def test_three_forms_agree(self, weekly):
-        # 0.80 of 181 is 144.8, which rounds half up to 145 (SN-13).
+        # 0.80 of 181 is 144.8, which rounds half up to 145.
         splits = [
             _ok(weekly, train_obs=145, test_obs=36),
             _ok(weekly, train_obs=145),
@@ -121,7 +121,7 @@ class TestOneConversion:
             pd.Timestamp("2025-06-16")
 
     def test_seven_day_window_holds_seven_rows(self):
-        # The D-106 defect: an inclusive upper bound put eight daily rows in
+        # A past defect: an inclusive upper bound put eight daily rows in
         # a seven-day window. Here the test window is seven days.
         dates = _grid(start="2026-01-01", end="2026-03-31", freq="D")
         event = pd.Timestamp("2026-03-01")
@@ -224,7 +224,7 @@ class TestFolds:
         assert round(cycles_seen(first, annual), 2) == 1.48
 
     def test_end_anchored_no_gap(self, weekly):
-        # V-9: the last slice ends at the training window's end; every slice
+        # The last slice ends at the training window's end; every slice
         # starts where its training portion ends; slices are equal.
         train = _ok(weekly, train_obs=129).train
         folds, _ = layout_folds(train, n_folds=3, fold_eval_obs=6)

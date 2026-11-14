@@ -1,5 +1,5 @@
-# Description: The declared seasonal cycles of an analysis and their periods m
-#   (contract P11.04 sections 3.5 and 5.4). Every model family consumes one
+# Description: The declared seasonal cycles of an analysis and their periods
+#   m. Every model family consumes one
 #   Seasonality, so no fit decides its own seasonal structure from its own
 #   length (GH #74). This module holds only the value and its arithmetic;
 #   validating and printing a declaration for the analyst belongs to step 0.

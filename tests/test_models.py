@@ -244,9 +244,9 @@ class TestARIMASpecific:
         assert refit._fixed_order == searched._fixed_order
 
     def test_class_without_a_declaration_raises(self):
-        # Replaces the standalone irregular-dates fallback: since P11.04.02 a
-        # family never resolves its own m, so there is nothing to fall back
-        # from; the declaration is required at construction (spec 4.3).
+        # Replaces the standalone irregular-dates fallback: now that a
+        # family never resolves its own m, there is nothing to fall back
+        # from; the declaration is required at construction.
         from its2s.models.arima import ARIMAModel
         with pytest.raises(TypeError, match="needs a Seasonality"):
             ARIMAModel(params={}, seasonality=None)
@@ -315,8 +315,8 @@ class TestNeuralProphetSpecific:
         assert model._fit_result is None
 
     def test_declaration_reaches_library(self):
-        """Replaces "auto reaches the library unresolved" (GH #60, D-057): since
-        P11.04.02 the declaration fixes every fit (GH #74), so the library is
+        """Replaces "auto reaches the library unresolved" (GH #60): now that
+        the declaration fixes every fit (GH #74), the library is
         handed exactly the declared cycles and never "auto"."""
         from its2s.models.neuralprophet import NeuralProphetModel
         np_model = NeuralProphetModel(
@@ -381,13 +381,13 @@ class TestNeuralProphetSpecific:
 
 
 # ===================================================================
-# Shared time-feature helper (D-091)
+# Shared time-feature helper
 # ===================================================================
 class TestMakeTimeFeatures:
     """Direct unit test of its2s.models.utils.make_time_features.
 
     Replaces test_prophet_time_features_are_consistent, deleted with the
-    prophet_then_xgb retirement (D-091). That test was already vacuous: both
+    prophet_then_xgb retirement. That test was already vacuous: both
     Prophet modules aliased THE SAME utils object, so it compared a function's
     output to itself. This asserts the helper's actual contract instead.
     """

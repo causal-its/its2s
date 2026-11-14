@@ -1,5 +1,5 @@
-# Description: The cross-validation layout of step 0 (contract P11.04 sections
-#   3.4 and 5.6, V-9) and the seasonal coverage of a window (SN-12). Folds are
+# Description: The cross-validation layout of step 0 and the seasonal
+#   coverage of a window. Folds are
 #   anchored at the END of the training window with no gap, so the last
 #   evaluation slice ends at the last training row and the smallest fold is
 #   the first. Coverage is counted in calendar terms, never from m. Nothing

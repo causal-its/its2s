@@ -52,7 +52,7 @@ class BaseModel(ABC):
 
     A family is one subclass. Its spec (name, defaults, search space) lives in
     its2s.models.families. Every fit carries the seasonality it was built
-    with: there is no default and no "auto" (contract 5.4, GH #74).
+    with: there is no default and no "auto" (GH #74).
     """
 
     spec: ClassVar[FamilySpec]
@@ -106,7 +106,7 @@ class BaseModel(ABC):
 
     @abstractmethod
     def seasonal_components(self) -> dict:
-        """The seasonal structure this fit actually carries (P11.04.V-8)."""
+        """The seasonal structure this fit actually carries."""
 
     @abstractmethod
     def _save_fitted(self, directory: Path) -> None:

@@ -14,8 +14,7 @@ from .base import BaseModel, FitResult, PredictionResult
 from .families import get_family
 from .utils import make_time_features as _make_time_features
 
-# XGBoost's calendar features follow the declared cycles (spec_P11.04.02
-# OQ-4): with no annual cycle declared, XGBoost gets no annual calendar to
+# XGBoost's calendar features follow the declared cycles: with no annual cycle declared, XGBoost gets no annual calendar to
 # rebuild one from. Column order is make_time_features'.
 _TIME_FEATURES = ("day_of_week", "day_of_year", "month", "week_of_year")
 _CYCLE_FEATURES = {"weekly": {"day_of_week"},
@@ -33,7 +32,7 @@ class ProphetXGBHybridModel(BaseModel):
     iff "weekly", never daily); nothing is left on "auto". XGBoost's calendar
     features follow the same cycles, and when it has no feature at all (no
     cycle, no covariate) the XGBoost stage is skipped: the model is Prophet
-    alone (spec OQ-13).
+    alone.
     """
 
     spec = get_family("prophet_xgb")

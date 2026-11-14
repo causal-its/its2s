@@ -1,5 +1,4 @@
-# Description: Canonical windows for step 0 (contract P11.04 sections 2.4 and
-#   5.5, v4). A split typed in any of three forms (counts, dates, fractions),
+# Description: Canonical windows for step 0. A split typed in any of three forms (counts, dates, fractions),
 #   with an optional train_start, resolves here to training, test and
 #   post-event Windows, each half-open at its upper end. THE ONE CONVERSION
 #   of an inclusive typed date to a half-open end is _inclusive_to_end; every
@@ -13,7 +12,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-# The arguments of each split form (contract 5.5). train_start may join any.
+# The arguments of each split form. train_start may join any.
 FORMS = {
     "counts": ("train_obs", "test_obs"),
     "dates": ("train_end", "test_end"),
@@ -56,7 +55,7 @@ class ResolvedSplit:
     """A split in canonical form, with what was typed kept verbatim.
 
     unused : the rows before train_start, which the split leaves out by
-        choice (contract v4); None when training starts at the first row.
+        choice; None when training starts at the first row.
     """
 
     form: str
@@ -90,7 +89,7 @@ def _round_half_up(x):
 def split_form(typed):
     """The form of a split's arguments; mixing forms, or none, raises.
 
-    API misuse, so it raises at once (spec_P11.04.03 4.4) rather than
+    API misuse, so it raises at once rather than
     joining the grouped issues.
     """
     given = {k for k, v in typed.items() if v is not None and k != "train_start"}
@@ -124,7 +123,7 @@ def _grid_position(dates, value, what):
 
 def event_position(dates, event_date):
     """(position, issues) of the event on the grid; off-grid is an error
-    naming the grid dates either side (spec_P11.04.03 OQ-2)."""
+    naming the grid dates either side."""
     pos, issue = _grid_position(dates, event_date, "event_date")
     return pos, [] if issue is None else [issue]
 

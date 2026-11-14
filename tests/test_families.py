@@ -1,6 +1,6 @@
 # Description: Tests for the family registry, the declared seasonality, and
-#   the family classes' declared structure, save and load (P11.04.02).
-#   Covers spec_P11.04.02 section 6, including the P11.04.V-8 gate test.
+#   the family classes' declared structure, save and load, including the
+#   test that every fit of one declaration carries the declared components.
 # Usage: python -m pytest tests/test_families.py -v --tb=short
 # Dependencies: pytest, numpy, pandas, its2s
 
@@ -34,7 +34,7 @@ def _series(freq, n, seed):
 
 
 # ===================================================================
-# Registry (spec 4.1)
+# Registry
 # ===================================================================
 class TestRegistry:
 
@@ -63,7 +63,7 @@ class TestRegistry:
 
 
 # ===================================================================
-# fixed= and bounds= (spec 4.3, contract 5.7)
+# fixed= and bounds=
 # ===================================================================
 class TestResolveSpace:
 
@@ -110,7 +110,7 @@ class TestResolveSpace:
 
 
 # ===================================================================
-# The declared seasonality (spec 4.2)
+# The declared seasonality
 # ===================================================================
 class TestSeasonality:
 
@@ -141,7 +141,7 @@ class TestSeasonality:
 
 
 # ===================================================================
-# ARIMA carries only what it can honour (spec OQ-3)
+# ARIMA carries only what it can honour
 # ===================================================================
 class TestARIMADeclaration:
 
@@ -157,12 +157,12 @@ class TestARIMADeclaration:
 
 
 # ===================================================================
-# P11.04.V-8: every fit of one declaration carries the declared components
+# Every fit of one declaration carries the declared components
 # ===================================================================
 # Short and long windows straddle the old per-fit rules: 400 days is under
 # the 730-day yearly rule. ARIMA's short window is 600 days (85 weekly rows),
 # under its old 2m = 104 guard but above the ~70 rows a seasonal m=52 fit
-# needs at all; 400 days (57 rows) cannot be fit as declared (spec OQ-11).
+# needs at all; 400 days (57 rows) cannot be fit as declared.
 _LONG_DAYS = 1100
 _SHORT_DAYS = {"prophet_xgb": 400, "arima": 600}
 
@@ -201,14 +201,14 @@ def test_v8_declared_components_on_every_window(family, alias, cycles, expected)
     for key, value in expected.items():
         assert short[key] == value
         assert long[key] == value
-    # The fitted seasonal order is an estimate (OQ-5): recorded, not held equal.
+    # The fitted seasonal order is an estimate: recorded, not held equal.
     short.pop("fitted_seasonal_order", None)
     long.pop("fitted_seasonal_order", None)
     assert short == long
 
 
 # ===================================================================
-# Save and load (spec 4.5)
+# Save and load
 # ===================================================================
 class TestSaveLoad:
 
@@ -260,7 +260,7 @@ class TestSaveLoad:
 
 
 # ===================================================================
-# The YAML channel is gone (spec 4.6)
+# The YAML channel is gone
 # ===================================================================
 class TestYamlRetired:
 
@@ -270,7 +270,7 @@ class TestYamlRetired:
 
 
 # ===================================================================
-# Every point of the ARIMA search space can be fit (spec OQ-12, F-012)
+# Every point of the ARIMA search space can be fit
 # ===================================================================
 @pytest.mark.parametrize("bounds", [
     {"max_p": 1, "max_q": 1, "max_d": 0},
@@ -300,7 +300,7 @@ def test_arima_fits_at_the_low_edges_of_its_seasonal_space():
 
 
 # ===================================================================
-# Every search dimension reaches the model (spec OQ-1, GH #72, #76)
+# Every search dimension reaches the model (GH #72, #76)
 # ===================================================================
 def test_arima_seasonal_bounds_reach_auto_arima(monkeypatch):
     import its2s.models.arima as arima_mod
@@ -334,7 +334,7 @@ def test_prophet_tuned_dimensions_reach_prophet():
 
 
 def test_every_search_dimension_is_a_model_parameter():
-    # No family samples a dimension its fit ignores (contract 5.7).
+    # No family samples a dimension its fit ignores.
     assert "n_hidden_layers" not in get_family("neuralprophet").search_space
     for name, spec in FAMILIES.items():
         for dim in spec.search_space:
@@ -344,7 +344,7 @@ def test_every_search_dimension_is_a_model_parameter():
 
 
 # ===================================================================
-# No cycle and no covariate: prophet_xgb is Prophet alone (spec OQ-13)
+# No cycle and no covariate: prophet_xgb is Prophet alone
 # ===================================================================
 def test_prophet_xgb_without_features_is_prophet_alone(tmp_path):
     from its2s.models.prophet_xgb import ProphetXGBHybridModel

@@ -13,7 +13,7 @@ from .families import arima_period, get_family, startup_rows_of
 
 # auto_arima's own starting orders. It raises when a bound is below its start
 # (and when max_d is 0), which tuning would score as inf and silently lose
-# (spec_P11.04.02 OQ-12, F-012), so each search starts at min(start, bound).
+# so each search starts at min(start, bound).
 _START = {"p": 2, "q": 2, "P": 1, "Q": 1}
 
 
@@ -153,7 +153,7 @@ class ARIMAModel(BaseModel):
         )
 
     def seasonal_components(self):
-        """The declared m and whether the seasonal search ran (OQ-5); the
+        """The declared m and whether the seasonal search ran; the
         fitted seasonal order is an estimate, reported but not held equal."""
         return {"m": self._m, "seasonal_search": self._m > 1,
                 "fitted_seasonal_order": (tuple(self._model.seasonal_order)

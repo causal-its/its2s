@@ -1,7 +1,7 @@
-# Description: Tests for step 0's declaration (P11.04.03 C2): the Design
+# Description: Tests for step 0's declaration: the Design
 #   object and its API-misuse errors, the criteria table, the grouped
-#   validation, the one rendering and preview. Reproduces the contract's
-#   failed-declaration example (SN-13) on synthetic data (OI-16). Nothing
+#   validation, the one rendering and preview. Reproduces a worked failed
+#   declaration on synthetic data. Nothing
 #   here fits a model.
 # Usage: python -m pytest tests/test_design.py -v --tb=short
 # Dependencies: pytest, numpy, pandas, its2s
@@ -22,7 +22,7 @@ EVENT = "2026-06-22"
 
 
 def _frame(start="2023-01-02", periods=201, freq="W-MON", seed=0):
-    """The contract's example series: 181 pre-event weeks, then 20 more."""
+    """The worked example series: 181 pre-event weeks, then 20 more."""
     dates = pd.date_range(start, periods=periods, freq=freq)
     y = np.random.default_rng(seed).poisson(100, periods).astype(float)
     return pd.DataFrame({"week": dates, "deaths": y})
@@ -36,7 +36,7 @@ def _design(df=None, H=3, event=EVENT, tmp="results/", **kw):
 
 
 def _contract_example(d):
-    """Contract 5.2 as amended by v5, without sp3."""
+    """The worked example declaration, without sp3."""
     d.set_seasonality(cycles=["annual"])
     d.add_split("sp1", train_obs=129, test_obs=52, primary=True)
     d.add_split("sp2", train_end="2025-10-06", test_end="2026-06-15")
@@ -69,7 +69,7 @@ def _text(fs):
 
 
 # ---------------------------------------------------------------------------
-# The contract's example, and SN-13's failed declaration
+# The worked example, and a worked failed declaration
 # ---------------------------------------------------------------------------
 
 class TestContractExample:
@@ -190,7 +190,7 @@ class TestMisuse:
             d.add_split("sp2", train_obs=110, primary=True)
 
     def test_no_gap_on_add_cv(self):
-        # V-9: there is no gap argument at launch.
+        # There is no gap argument at launch.
         with pytest.raises(TypeError):
             _design().add_cv("cv1", n_folds=2, fold_eval_obs=3, gap=1)
 
@@ -273,7 +273,7 @@ class TestData:
 
 
 class TestNotChecked:
-    # User ruling 2026-11-01 (C2 judgment call 5): skipped groups are named.
+    # Skipped groups are named, so a short issue list is not read as complete.
 
     def test_offgrid_event_names_what_was_skipped(self):
         d = _minimal(_design(event="2026-06-24"))
@@ -320,7 +320,7 @@ class TestSeasonality:
         assert combo["S4"] == {"value": None, "verdict": "not applicable"}
         origins = resolved["check"]["splits"]["sp1"]
         assert origins["phase_origin"] is None and origins["max_gap"] is None
-        # User ruling 2026-11-01 (C2 judgment call 6): the contract's phrasing.
+        # The rendering's wording for a declaration of no cycle.
         text = render_text(resolved)
         assert "not willing to assert a cycle" in text
         assert "aseasonal" not in text
@@ -418,7 +418,7 @@ class TestCombinations:
         assert "cv2" in _text([f for f in findings if f.title == "fold horizon"])
 
     def test_s5_band_is_inclusive_and_printed_closed(self):
-        # User ruling 2026-11-01: S5 passes at both ends; printed [lo, hi].
+        # S5 passes at both ends; printed [lo, hi].
         d = _design(H=4)
         d.add_split("sp1", train_obs=129, test_obs=52)
         for cid, k in (("lo", 2), ("hi", 8), ("under", 1), ("over", 9)):
@@ -489,7 +489,7 @@ class TestFamilies:
         assert "cannot carry the annual" in _text(_findings(d, "error", "family arima"))
 
     def test_arima_capacity(self):
-        # OQ-5: a smallest fold under 2m = 104 rows at m=52 is an error.
+        # A smallest fold under 2m = 104 rows at m=52 is an error.
         d = _design()
         d.add_split("sp1", train_obs=129, test_obs=52)
         d.add_cv("cv1", n_folds=2, fold_eval_obs=11)      # smallest fold 107

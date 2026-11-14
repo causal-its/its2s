@@ -1,9 +1,8 @@
-# Description: Step 0's declaration (contract P11.04 section 5; spec_P11.04.03
-#   4.4). Design is the mutable declaration the analyst builds piece by piece;
+# Description: Step 0's declaration. Design is the mutable declaration the analyst builds piece by piece;
 #   resolve() turns it into a plain, JSON-ready description of what was
 #   declared plus every finding of the grouped validation; render_text() is
 #   THE ONE rendering, used by preview() here and by declare_design, so what
-#   the analyst previews is what is sealed (contract 5.2). Misuse of the API
+#   the analyst previews is what is sealed. Misuse of the API
 #   raises at the call; anything that depends on the data or on how the
 #   pieces combine is a finding, reported as a group. Nothing here fits a
 #   model or imports a model library.
@@ -35,7 +34,7 @@ from .seeds import derive_seed
 from .outputs.design_plot import MAX_PLOTTED_COMBINATIONS, design_figure
 from .windows import Window, _grid_position, event_position, resolve_split, split_form
 
-# Reserved name of the whole post-event window (contract 5.10).
+# Reserved name of the whole post-event window.
 FULL_WINDOW = "full_window"
 
 CLOSING_LINE = "Nothing has been written. No model has been fit."
@@ -43,7 +42,7 @@ CLOSING_LINE = "Nothing has been written. No model has been fit."
 
 @dataclass(frozen=True)
 class Criterion:
-    """One entry of the closed criteria menu (contract 6.4, 7.4).
+    """One entry of the closed criteria menu.
 
     op : "<", "<=", ">=" or "band" (two-sided, inclusive at both ends,
          threshold a pair; printed [lo, hi])
@@ -185,7 +184,7 @@ def _passes(op, value, threshold):
 # ---------------------------------------------------------------------------
 
 class Design:
-    """The declaration of one analysis, built piece by piece (contract 5.2).
+    """The declaration of one analysis, built piece by piece.
 
     Mutable while drafting; frozen once declared. preview() shows exactly
     what declare_design would seal, and writes nothing.
@@ -302,7 +301,7 @@ class Design:
 
     def set_seasonality(self, cycles=("annual",)):
         """Declare the outcome's seasonal cycles; None declares that the analyst
-        is not willing to assert a cycle (contract 5.4)."""
+        is not willing to assert a cycle."""
         self._mutable()
         if cycles is None:
             self._cycles = ()
@@ -449,7 +448,7 @@ class Design:
         self._sub_periods[name] = {"start": start, "end": end}
         return self
 
-    # -- explore and the figure (spec OQ-6, OQ-7) -----------------------------
+    # -- explore and the figure ----------------------------------------------
 
     def set_exploration(self, exploration):
         """Record what an explore() run read: its boundary, its rows and
@@ -463,7 +462,7 @@ class Design:
         return self
 
     def set_plot(self, all_combinations=False):
-        """Plot every combination even past six (SN-3)."""
+        """Plot every combination, even past the six the figure shows readably."""
         self._mutable()
         if not isinstance(all_combinations, bool):
             raise TypeError("all_combinations must be True or False.")
@@ -495,7 +494,7 @@ class Design:
 
 
 # ---------------------------------------------------------------------------
-# Resolution and the grouped validation (spec 4.4)
+# Resolution and the grouped validation
 # ---------------------------------------------------------------------------
 
 def _window(w, seasonality):
@@ -670,7 +669,7 @@ def _check_explored_rows(design, boundary, findings):
 
 
 def _check_complete(design, dates, splits, findings):
-    """Outcome and covariates complete in every declared window (OQ-3)."""
+    """Outcome and covariates complete in every declared window."""
     values = design.data.set_index(dates)
     for col in [design.outcome_col, *design.covariate_cols]:
         gaps = []
@@ -875,8 +874,7 @@ def _not_checked(design, dates, e, seasonality):
     """The groups skipped because what they are measured from is missing.
 
     Each entry names the groups and why; render_text prints them under the
-    issues so a short issue list is never read as a complete one (user
-    ruling 2026-11-01, C2 judgment call 5).
+    issues so a short issue list is never read as a complete one.
     """
     out = []
     families = ["family search spaces"] if design._families else []
@@ -1025,7 +1023,7 @@ def resolve(design):
 
 
 # ---------------------------------------------------------------------------
-# THE rendering (contract 5.2, 5.12)
+# THE rendering
 # ---------------------------------------------------------------------------
 
 def _wrap(text, indent=2):

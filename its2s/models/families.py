@@ -1,5 +1,4 @@
-# Description: The fixed map of shipped model families (contract P11.04 section
-#   5.7). Each FamilySpec holds a family's name, status, default parameters,
+# Description: The fixed map of shipped model families. Each FamilySpec holds a family's name, status, default parameters,
 #   search space and class location. Importing this module imports none of
 #   prophet, pmdarima or neuralprophet, so a declaration can be checked before
 #   any heavy import or fit.
@@ -68,7 +67,7 @@ class FamilySpec:
     """Everything about a model family that is known without importing it.
 
     defaults hold the family's fixed parameters only. Seasonal structure is
-    never a parameter: it comes from the analysis' Seasonality (contract 5.4).
+    never a parameter: it comes from the analysis' Seasonality.
     """
 
     name: str
@@ -167,23 +166,22 @@ def load_family_class(name):
 
 
 # Relative rounding of a declared period beyond which m is reported as far
-# from an integer (spec_P11.04.02 OQ-3): 52.18 -> 52 moves m by 0.35%.
+# from an integer: 52.18 -> 52 moves m by 0.35%.
 _M_ROUNDING_WARN = 0.01
 
-# The (cycle, m) pairs ARIMA can honour (OQ-3): weekly on daily data; annual
+# The (cycle, m) pairs ARIMA can honour: weekly on daily data; annual
 # on weekly, monthly or quarterly data.
 _HONOURED = {("weekly", 7), ("annual", 52), ("annual", 12), ("annual", 4)}
 
 
 def arima_period(seasonality):
-    """The integer seasonal period ARIMA carries for a declaration
-    (spec_P11.04.02 OQ-3).
+    """The integer seasonal period ARIMA carries for a declaration.
 
     ARIMA holds at most one seasonal period, and auto_arima cannot fit a
     period in the hundreds, so it accepts exactly: no cycle (m=1); weekly on
     daily data (7); annual on weekly (52), monthly (12) or quarterly (4)
     data. Anything else raises, naming prophet_xgb. Lives here, import-free,
-    so step 0 can apply it before any heavy import (spec_P11.04.03 3.3).
+    so step 0 can apply it before any heavy import.
     """
     cycles = seasonality.cycles
     if not cycles:
@@ -245,7 +243,7 @@ def _check_int(name, value, what):
 
 
 def resolve_space(spec, seasonality, fixed=None, bounds=None):
-    """Apply fixed= and bounds= to spec's search space (contract 5.7).
+    """Apply fixed= and bounds= to spec's search space.
 
     Raises on a name the family does not have, a name in both fixed and
     bounds, low >= high, a non-positive bound on a log-scaled dimension, or a
