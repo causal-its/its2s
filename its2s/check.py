@@ -12,6 +12,7 @@
 #        from its2s.check import check
 # Dependencies: numpy, pandas
 
+import hashlib
 import json
 import math
 import os
@@ -28,14 +29,14 @@ from .check_record import RECORD_DIR, REPORT_FILE, CheckRecord, build_record
 from .design import _verdict
 from .design_record import RECORD_DIR as DESIGN_DIR
 from .design_record import RECORD_FILE as DESIGN_FILE
-from .design_record import _iso, fingerprint
+from .design_record import _iso
 from .fitting import (Columns, FitClock, error_line, fit_family, mase_period,
                       predict_family, refuse_withheld, rows_in, seasonality_of,
                       selected_structure, span_of, utc_now, verify_data)
 from .metrics.error_metrics import compute_metrics
 from .models.families import load_family_class
 from .origins import max_seasonal_gap
-from .records import atomic_directory, record_json, seal_matches
+from .records import SEAL_ALGORITHM, atomic_directory, record_json, seal_matches
 
 CHECK_CRITERIA = ("C1", "C2", "C3")
 
@@ -318,16 +319,49 @@ def _refuse_spent(target, label):
         "again under a new label. Nothing has been fit.")
 
 
-def _pre_event_fingerprint(handoff, data):
+def window_fingerprint(data, date_col, outcome_col, start, end):
+    """Fingerprint the outcome a check was shown: the dates and outcome
+    values of the rows dated in [start, end), by position in time and not by
+    column name, so renaming a column, adding a covariate or dropping rows
+    outside the window leaves it unchanged. Dates are hashed as int64
+    nanoseconds and values as little-endian float64."""
+    dates = pd.DatetimeIndex(pd.to_datetime(data[date_col])).as_unit("ns")
+    keep = (dates >= pd.Timestamp(start)) & (dates < pd.Timestamp(end))
+    h = hashlib.sha256()
+    for array in (dates[keep].asi8.astype("<i8"),
+                  data[outcome_col].to_numpy(dtype="<f8")[keep]):
+        h.update(len(array.tobytes()).to_bytes(8, "little"))
+        h.update(array.tobytes())
+    return {"algorithm": SEAL_ALGORITHM, "digest": h.hexdigest(),
+            "start": start, "end": end, "n": int(keep.sum())}
+
+
+def _test_window_fingerprint(handoff, cid, data):
     d = handoff["data"]
-    return fingerprint(data, d["date_col"], [d["outcome_col"], *d["covariate_cols"]],
-                       handoff["question"]["event_date"])
+    test = handoff["splits"][handoff["candidates"][cid]["split"]]["test"]
+    return window_fingerprint(data, d["date_col"], d["outcome_col"], test["start"],
+                              test["end"])
 
 
-def _prior_checks(label_dir, digest):
-    """Every check record under the same output directory whose pre-event
-    fingerprint matches. A record with a broken seal is still counted, and
-    named as such: it is still evidence that the test window was seen."""
+def _shown_the_same(earlier, data, date_col, outcome_col):
+    """True when data holds exactly the rows the earlier check was shown:
+    the same dates over its test window, each with an identical outcome."""
+    now = window_fingerprint(data, date_col, outcome_col, earlier["start"],
+                             earlier["end"])
+    return now["n"] == earlier["n"] and now["digest"] == earlier["digest"]
+
+
+def _is_window_fingerprint(fp):
+    return (isinstance(fp, dict) and isinstance(fp.get("digest"), str)
+            and isinstance(fp.get("start"), str) and isinstance(fp.get("end"), str)
+            and isinstance(fp.get("n"), int))
+
+
+def _prior_checks(label_dir, data, date_col, outcome_col):
+    """Every check record under the same output directory that was shown
+    exactly these outcomes over its test window, whatever else its design
+    declared. A record with a broken seal is still counted, and named as
+    such: it is still evidence that the test window was seen."""
     output_dir = os.path.dirname(label_dir)
     found, unreadable = [], []
     if not os.path.isdir(output_dir):
@@ -337,15 +371,15 @@ def _prior_checks(label_dir, digest):
         if not os.path.exists(path):
             continue
         rec = _read_json(path)
-        pre = rec.get("pre_event_fingerprint") if isinstance(rec, dict) else None
-        if not (isinstance(pre, dict) and isinstance(pre.get("digest"), str)):
+        shown = rec.get("test_window_fingerprint") if isinstance(rec, dict) else None
+        if not _is_window_fingerprint(shown):
             # Whether this check saw the same data cannot be told, so it is
             # not counted; it is disclosed instead of passed over.
             unreadable.append({"folder": folder, "path": path,
                                "why": ("not readable as JSON" if rec is None
-                                       else "no pre-event fingerprint")})
+                                       else "no test-window fingerprint")})
             continue
-        if pre["digest"] == digest:
+        if _shown_the_same(shown, data, date_col, outcome_col):
             label = rec.get("label")
             found.append({"label": label if isinstance(label, str) else folder,
                           "checked_at": rec.get("checked_at"),
@@ -378,7 +412,7 @@ def _warn_prior(found, unreadable):
 # The public step
 # ---------------------------------------------------------------------------
 
-def _record_fields(candidates, label_dir, cid, rationale, body, fp, pre_fp, prior,
+def _record_fields(candidates, label_dir, cid, rationale, body, fp, window_fp, prior,
                    unreadable, checked_at, sealed_at):
     rec = candidates.to_dict()
     h = rec["handoff"]
@@ -411,7 +445,7 @@ def _record_fields(candidates, label_dir, cid, rationale, body, fp, pre_fp, prio
             "candidates": {"seal": rec["seal"]["digest"], "path": candidates.path},
         },
         "data_fingerprint": fp,
-        "pre_event_fingerprint": pre_fp,
+        "test_window_fingerprint": window_fp,
     }
 
 
@@ -474,14 +508,15 @@ def check_selected_model(candidates, candidate_id, data, *, rationale=None,
     if os.path.exists(target):
         _refuse_spent(target, label)
 
-    pre_fp = _pre_event_fingerprint(handoff, data)
-    prior, unreadable = _prior_checks(label_dir, pre_fp["digest"])
+    window_fp = _test_window_fingerprint(handoff, candidate_id, data)
+    prior, unreadable = _prior_checks(label_dir, data, handoff["data"]["date_col"],
+                                      handoff["data"]["outcome_col"])
     _warn_prior(prior, unreadable)
 
     checked_at = utc_now()
     body = check(handoff, data, candidate_id, thresholds)
     fields = _record_fields(candidates, label_dir, candidate_id, rationale, body, fp,
-                            pre_fp, prior, unreadable, checked_at, utc_now())
+                            window_fp, prior, unreadable, checked_at, utc_now())
     record = build_record(fields, handoff)
     result = CheckRecord.from_dict(record)
     report = result.report()

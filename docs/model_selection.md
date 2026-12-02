@@ -158,5 +158,6 @@ Step 2 is single use. Once it has run under a `series_label`, pass or fail, the 
 window is spent and a second check under that label is refused. A failed check ends
 the analysis: `fit_final_model` accepts only a passing check record, and there is no
 override. The only way forward is a new declaration under a new `series_label`, and
-the package then counts the earlier check on the same data and prints that count in
-every report from step 2 on. See [Reading the check](diagnostics.md).
+the package then counts the earlier check, whatever the new declaration changes, as
+long as your data still holds the outcomes that check was shown, and prints that
+count in every report from step 2 on. See [Reading the check](diagnostics.md).

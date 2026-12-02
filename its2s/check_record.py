@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from .records import SealedRecord, seal_record
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 RECORD_DIR = "02_check"
 RECORD_FILE = "02-check.json"
 REPORT_FILE = "02-check_report.txt"
@@ -103,7 +103,7 @@ class CheckRecord(SealedRecord):
     test_window_spent: bool
     provenance: object
     data_fingerprint: object
-    pre_event_fingerprint: object
+    test_window_fingerprint: object
     handoff: object
     path: str | None = None
     _json: str = field(default="", repr=False, compare=False)

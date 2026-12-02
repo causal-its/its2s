@@ -103,7 +103,12 @@ How to read it:
   origin tests. Above 0.5 is warned about at step 0: a large part of the year is
   unrehearsed.
 - **Prior checks on this data** counts earlier check records, under the same
-  `output_dir`, on the same pre-event data. A second check after a failed one is
+  `output_dir`, that were shown the same outcomes: an earlier check counts when
+  your data still holds the dates of its test window with identical outcome
+  values. Adding a covariate, renaming a column, dropping early rows or changing
+  the horizon or the splits does not hide it. A revised download that changes an
+  outcome value inside that earlier test window does not match, so that check is
+  not counted; say so yourself if it applies. A second check after a failed one is
   weaker evidence than the first, and the count says how many there were.
 - **The multiplicity** from step 1 is repeated: how many candidates the choice was
   made among, and how many fits produced them. Report both counts.

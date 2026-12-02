@@ -51,6 +51,24 @@ def _declare(tmp, label="euromomo_heat2026", H=3, df=None,
         return declare_design(d)
 
 
+def _declare_as(tmp, label, df, date_col="week", outcome_col="deaths", covariates=None,
+                train_obs=129, test_obs=52):
+    """_declare's design with its column names, covariates and sp1 split open
+    to change, for redeclarations of the same series."""
+    d = Design(df, date_col=date_col, outcome_col=outcome_col, event_date=EVENT, horizon=3,
+               seed=42, output_dir=str(tmp), series_label=label,
+               covariate_cols=covariates)
+    d.set_seasonality(cycles=["annual"])
+    d.add_split("sp1", train_obs=train_obs, test_obs=test_obs, primary=True)
+    d.add_split("sp2", train_end="2025-10-06", test_end="2026-06-15")
+    d.add_cv("cv1", n_folds=3, fold_eval_obs=6)
+    for name, n in (("prophet_xgb", 3), ("arima", 2)):
+        d.add_family(name, n_trials=n)
+    with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
+        warnings.simplefilter("ignore", DesignWarning)
+        return declare_design(d)
+
+
 def _check(*args, **kw):
     with contextlib.redirect_stdout(io.StringIO()):
         return check_selected_model(*args, **kw)
@@ -351,16 +369,79 @@ class TestPriorChecks:
             rec = _check(b, SP1, data=_frame())
         assert rec.prior_checks["count"] == 1
 
-    def test_different_pre_event_values_are_not_counted(self, tmp_path, families):
+    # A prior check is matched on the outcomes it was shown over its test
+    # window, by date; nothing else the redeclaration changes may hide it.
+
+    def _first_check(self, tmp_path):
         a = _quiet(_declare(tmp_path, label="first"), data=_frame())
-        _check(a, SP1, data=_frame())
+        return _check(a, SP1, data=_frame())
+
+    def _second(self, tmp_path, df, **kw):
+        cands = _quiet(_declare_as(tmp_path, "second", df, **kw), data=df)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", CheckWarning)
+            rec = _check(cands, SP1, data=df)
+        return rec, [w for w in caught if issubclass(w.category, CheckWarning)]
+
+    @pytest.mark.parametrize("change", ["covariate_added", "outcome_renamed",
+                                        "date_renamed", "early_rows_dropped",
+                                        "splits_changed"])
+    def test_a_redeclaration_still_counts_the_earlier_look(self, tmp_path, families,
+                                                         change):
+        self._first_check(tmp_path)
+        df, kw = _frame(), {}
+        if change == "covariate_added":
+            df["temp"] = np.linspace(10.0, 30.0, len(df))
+            kw["covariates"] = ["temp"]
+        elif change == "outcome_renamed":
+            df = df.rename(columns={"deaths": "mortality"})
+            kw["outcome_col"] = "mortality"
+        elif change == "date_renamed":
+            df = df.rename(columns={"week": "date"})
+            kw["date_col"] = "date"
+        elif change == "early_rows_dropped":
+            df = df.iloc[6:].reset_index(drop=True)
+            kw["train_obs"] = 123
+        else:
+            kw["test_obs"] = 40
+            kw["train_obs"] = 141
+        rec, caught = self._second(tmp_path, df, **kw)
+        assert rec.prior_checks["count"] == 1
+        assert rec.prior_checks["records"][0]["label"] == "first"
+        assert any("already seen" in str(w.message) for w in caught)
+
+    def test_a_changed_value_inside_the_earlier_test_window_is_not_counted(
+            self, tmp_path, families):
+        first = self._first_check(tmp_path)
+        df = _frame()
+        window = first.test_window_fingerprint
+        inside = (df["week"] >= window["start"]) & (df["week"] < window["end"])
+        df.loc[inside.idxmax(), "deaths"] += 1
+        rec, caught = self._second(tmp_path, df)
+        assert rec.prior_checks["count"] == 0
+        assert not caught
+
+    def test_a_changed_value_outside_the_earlier_test_window_is_still_counted(
+            self, tmp_path, families):
+        self._first_check(tmp_path)
         df = _frame()
         df.loc[10, "deaths"] += 1
-        b = _quiet(_declare(tmp_path, label="second", df=df), data=df)
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", CheckWarning)
-            rec = _check(b, SP1, data=df)
+        rec, _ = self._second(tmp_path, df)
+        assert rec.prior_checks["count"] == 1
+
+    def test_a_different_series_over_the_same_dates_is_not_counted(self, tmp_path,
+                                                                   families):
+        self._first_check(tmp_path)
+        df = _frame(seed=1)
+        rec, caught = self._second(tmp_path, df)
         assert rec.prior_checks["count"] == 0
+        assert not caught
+
+    def test_the_record_holds_the_window_it_was_shown(self, tmp_path, families):
+        rec = self._first_check(tmp_path)
+        test = rec.handoff["candidate"]["test"]
+        fp = rec.test_window_fingerprint
+        assert (fp["start"], fp["end"], fp["n"]) == (test["start"], test["end"], 52)
 
     def test_a_record_with_a_broken_seal_is_still_counted(self, tmp_path, families):
         a = _quiet(_declare(tmp_path, label="first"), data=_frame())
@@ -501,7 +582,7 @@ class TestUnreadablePriorRecords:
     @pytest.mark.parametrize("text, why", [
         ("{not json", "not readable as JSON"),
         (json.dumps({"verdict": "PASS", "checked_at": "2026-01-01"}),
-         "no pre-event fingerprint")])
+         "no test-window fingerprint")])
     def test_disclosed_and_not_counted(self, tmp_path, families, text, why):
         _plant(tmp_path, "damaged", text)
         cands = _quiet(_declare(tmp_path), data=_frame())
