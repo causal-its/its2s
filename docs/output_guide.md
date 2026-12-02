@@ -63,10 +63,10 @@ returns the record as plain JSON values.
 ## Step 1: `01_screening/`
 
 - `01-candidates.json`: for every candidate, its best setting, every fold's RMSE and
-  MASE, the in-sample error, the search spread across trials, the default
-  configuration's score, every criterion's value, threshold and verdict, and, for a
-  candidate that failed to fit, its error and a traceback naming files and functions
-  only, without folders or line numbers. Also the multiplicity: the number of
+  MASE, the in-sample error (and how many ARIMA start-up rows it leaves out), the
+  search spread across trials, the default configuration's score, every criterion's
+  value, threshold and verdict, and, for a candidate that failed to fit, its error and
+  a traceback naming files and functions only, without folders or line numbers. Also the multiplicity: the number of
   candidates and of fits.
 - `01-candidates_report.txt`: the candidate index and one table per combination.
 

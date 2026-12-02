@@ -107,6 +107,10 @@ section, so a 2.0 does not acquire authority it does not have.
   repeats the value one cycle earlier (52 rows on weekly data with an annual cycle).
   With no cycle declared, the benchmark is the previous value.
 - S2 is not computable below three folds.
+- S3's training-fit RMSE leaves out a differenced ARIMA's first d + D*m rows. Those
+  fitted values are start-up artefacts (the first is about 0), not fits; kept, they
+  would make the training fit look worse and S3 look better than it is. The record
+  states how many rows were left out.
 - S4 is judged on the smallest fold, because that fold contributed evidence while
   seeing the least data.
 - S4 and S5 are properties of the combination, not the candidate, and are reported

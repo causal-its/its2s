@@ -141,8 +141,11 @@ def _family_rows(c, add):
         f"{_num(crit['S3']['value'], 3):>7} {_verdict_word(crit['S3']):<4}")
     for f in b["folds"]:
         add(f"      fold {f['k']}  RMSE {_num(f['rmse'], 2):>10}   MASE {_num(f['mase'], 3):>7}")
-    add(f"      in-sample RMSE {_num(c['whole_window']['insample_rmse'], 2)} on the whole "
-        f"training window ({c['whole_window']['n']} obs), S3's denominator")
+    ww = c["whole_window"]
+    skipped = ww.get("startup_rows_excluded", 0)
+    add(f"      in-sample RMSE {_num(ww['insample_rmse'], 2)} on the whole training "
+        f"window ({ww['n']} obs" + (f", {skipped} start-up rows left out" if skipped
+                                    else "") + "), S3's denominator")
     if fam == "arima":
         fs = c["fitted_structure"]
         distinct = {_order(s) for s in fs["folds"]}

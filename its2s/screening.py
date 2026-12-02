@@ -263,17 +263,22 @@ def screen_candidate(handoff, data, cid, clock=None):
         fit = fit_family(model, train, cols, clock, warn["whole_window"])
     except Exception as e:
         return _failed(entry, warn, "whole_window", error_line(e), portable_traceback(e))
+    # A differenced ARIMA's first d + D*m fitted values are start-up
+    # artefacts, not fits; they are left out of S3's denominator, as the
+    # bootstrap leaves them out of its residual pool.
+    k = model.startup_rows()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        insample = compute_metrics(train[cols.y].to_numpy(dtype=float),
-                                   np.asarray(fit.fitted_values, dtype=float)).rmse
+        insample = compute_metrics(train[cols.y].to_numpy(dtype=float)[k:],
+                                   np.asarray(fit.fitted_values, dtype=float)[k:]).rmse
 
     entry["best"] = {
         "trial": best["trial"], "params": best["params"],
         "mean_rmse": best["mean_rmse"], "mean_mae": best["mean_mae"],
         "mean_mase": _mean_mase(best["folds"]), "folds": best["folds"],
     }
-    entry["whole_window"] = {"insample_rmse": insample, "n": len(train)}
+    entry["whole_window"] = {"insample_rmse": insample, "n": len(train) - k,
+                             "startup_rows_excluded": k}
     values = _criterion_values(best["folds"], best["mean_rmse"], insample, combo, m)
     entry["criteria"], entry["passed"] = _criteria(handoff["criteria"], values)
     entry["fitted_structure"] = _fitted_structure(family, best["structure"], fit, model)

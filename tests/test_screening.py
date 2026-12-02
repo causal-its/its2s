@@ -45,12 +45,14 @@ def _declared(tmp, families=(("arima", 2),), n_folds=3, fold_eval_obs=6,
 # A stand-in family: forecasts the training mean plus a setting-driven shift
 # ---------------------------------------------------------------------------
 
-def _fake_family(fail=None, shift=None, log=None):
+def _fake_family(fail=None, shift=None, log=None, startup=0):
     """A family class that fits in microseconds.
 
     fail(kind, df, params) -> bool raises where it returns True; shift(params)
     moves the forecast so settings can score differently; log collects every
-    fit and predict as (kind, first date, last date, n rows).
+    fit and predict as (kind, first date, last date, n rows). startup
+    declares that many leading start-up rows, fitted at 0 as a differenced
+    ARIMA's are.
     """
 
     class Fake:
@@ -72,6 +74,7 @@ def _fake_family(fail=None, shift=None, log=None):
             y = train_df[target_col].to_numpy(dtype=float)
             self.level = float(np.mean(y)) + (shift(self.params) if shift else 0.0)
             fitted = np.full(len(y), self.level)
+            fitted[:startup] = 0.0
             # The metadata an arima fit reports, for candidates named arima.
             return FitResult(fitted_values=fitted, residuals=y - fitted,
                              metadata={"order": (0, 0, 0), "seasonal_order": (0, 0, 0, 0)})
@@ -86,6 +89,9 @@ def _fake_family(fail=None, shift=None, log=None):
 
         def seasonal_components(self):
             return {"fake": True}
+
+        def startup_rows(self):
+            return startup
 
     return Fake
 
@@ -340,6 +346,37 @@ class TestCriteria:
         assert s1["value"] is None
         assert "the seasonal naive's error is zero" in s1["reason"]
         assert "not more than m" not in s1["reason"]
+
+    @pytest.mark.parametrize("startup", [0, 5])
+    def test_s3_leaves_out_start_up_rows(self, tmp_path, use_family, startup):
+        # A differenced ARIMA's first d + D*m fitted values are start-up
+        # artefacts near 0; kept, they inflate S3's denominator and deflate S3.
+        use_family(_fake_family(startup=startup))
+        h = _declared(tmp_path, families=(("prophet_xgb", 2),))
+        df = _frame()
+        entry = screen(h, df)["candidates"]["prophet_xgb/sp1/cv1"]
+        y = df["deaths"].to_numpy(dtype=float)[:129][startup:]
+        by_hand = float(np.sqrt(np.mean((y - df["deaths"].iloc[:129].mean()) ** 2)))
+        ww = entry["whole_window"]
+        assert ww["startup_rows_excluded"] == startup and ww["n"] == 129 - startup
+        assert ww["insample_rmse"] == pytest.approx(by_hand)
+        assert entry["criteria"]["S3"]["value"] == pytest.approx(
+            entry["best"]["mean_rmse"] / by_hand)
+
+    def test_s3_for_a_real_differenced_arima(self, tmp_path):
+        # The review's case: a random walk near 1000. With the start-up row
+        # kept, the in-sample RMSE was about 88 and S3 about 0.09; without
+        # it, S3 is near 1.7.
+        df = _frame()
+        df["deaths"] = 1000.0 + np.cumsum(np.random.default_rng(3).normal(0, 5, len(df)))
+        h = _declared(tmp_path, families=(("arima", 0),), df=df)
+        entry = screen(h, df)["candidates"]["arima/sp1/cv1"]
+        ws = entry["fitted_structure"]["whole_window"]
+        startup = ws["order"][1] + ws["seasonal_order"][1] * ws["seasonal_order"][3]
+        assert startup >= 1
+        assert entry["whole_window"]["startup_rows_excluded"] == startup
+        assert entry["whole_window"]["insample_rmse"] < 20
+        assert entry["criteria"]["S3"]["value"] > 1.0
 
     def test_a_deselected_criterion_keeps_its_value(self, tmp_path, use_family):
         use_family(_fake_family())
