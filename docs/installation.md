@@ -8,8 +8,12 @@ The easiest way to install `its2s` is from PyPI.
 > **Prophet / CmdStan**: Prophet compiles a Stan model on first import. Expect ~5–10
 > minutes the first time; subsequent imports are fast.
 
-> **NeuralProphet / PyTorch**: NeuralProphet requires PyTorch (~1 GB) and is an optional
-> dependency. Install it via `pip install its2s[neural]`.
+> **NeuralProphet is withheld in this release.** Its prediction routine reads the
+> observed outcomes of the window it forecasts, so every score and every excess it
+> would produce is contaminated (GitHub issue #53). Declaring it is an error at step 0,
+> and steps 1 to 4 refuse a record that names it. The `[neural]` extra still exists so
+> the family's code can be developed, but installing it adds nothing a release user can
+> run. It returns when the issue is fixed.
 
 > **setuptools pin**: The package pins `setuptools>=68,<71` because NeuralProphet uses
 > `pkg_resources`, which was removed in setuptools 71+. If you see import errors related

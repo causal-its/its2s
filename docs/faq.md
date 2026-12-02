@@ -39,14 +39,14 @@ Note: this issue does not affect Apple Silicon (M-series) Macs or users followin
 
 ---
 
-**I get an `ImportError` for NeuralProphet or PyTorch.**
+**Can I use NeuralProphet?**
 
-NeuralProphet is an optional dependency (~1 GB including PyTorch) and is not installed
-by default. Install it with:
-
-```bash
-pip install its2s[neural]
-```
+Not in this release. NeuralProphet's prediction routine reads the observed outcomes of
+the window it forecasts, so every score and every excess it would produce is
+contaminated (GitHub issue #53). Declaring it is an error at step 0 that prints this
+reason, and steps 1 to 4 refuse any record that names it. The `[neural]` extra still
+installs it, so the family's code can be developed, but nothing a release user runs can
+use it. It returns when the defect is fixed.
 
 ---
 
@@ -63,197 +63,180 @@ If it is 71 or higher, downgrade: `pip install "setuptools>=68,<71"`.
 
 ---
 
-## Running the pipeline
+## Moving from earlier versions
+
+**Where did `run_single_its` go? What replaces each old name?**
+
+Earlier versions ran the whole analysis in one call. That shape computed the effect
+estimate before you had decided whether the model was any good, and gave the held-back
+data no protected role. It is retired, along with every other name of the old public
+surface. None survives as a wrapper.
+
+| old name | what replaces it |
+|----------|------------------|
+| `run_single_its` | the five calls: `declare_design`, `screen_models`, `check_selected_model`, `fit_final_model`, `estimate_excess` |
+| `run_batch` | a loop you write over the five calls; see "How do I analyse several series?" below |
+| `compare_models` | `screen_models`, which scores every declared family on the same folds and declares no winner |
+| `tune_model`, `TuningResult` | the search inside `screen_models`, set by `add_family(..., n_trials=, fixed=, bounds=)` |
+| `time_series_cv` | the folds of `add_cv`; every fold's numbers are in the candidates record |
+| `prepare_splits` | `add_split`; the resolved windows are in the step 0 report |
+| `load_config`, `config_path`, `params.yaml` | the `Design` methods, the step arguments, and the `style` argument of step 4 |
+| `calc_ate_summary` | `EstimateRecord.excess_table()` and `04-excess_table.csv` |
+| "holdout" | the **post-event** window; the window before the event that checks the model is the **test** window |
+
+---
+
+**What happened to `config_overrides`?**
+
+The YAML configuration file and `config_overrides` are retired. Everything they carried
+is now one of three things: a declaration on the `Design` object (windows, folds,
+seasonality, families and their search, criteria, origins, sub-periods), an argument to
+a step (`estimate_excess`'s `level`, `n_replications`, `block_length`,
+`interval_type`), or the `style` argument of step 4 for the figure. A second channel for
+declaring the same thing would be a second place for an undeclared choice to hide.
+
+---
+
+## Running the analysis
 
 **How do I know if my counterfactual is credible?**
 
-Two checks in order of importance:
-
-1. **Visual**: open `{model}_counterfactual.png` and inspect the pre-event period.
-   The observed and expected lines should track closely before the event. Divergence
-   before the event means the model did not capture the baseline trend.
-
-2. **Numeric**: check `{model}_metrics.csv`. A test MASE near or above 1 (no better
-   than carrying forward the last seasonal cycle) or a test RMSE that is large
-   relative to the outcome's range signals poor generalization. The test window
-   performance — not training performance — is the relevant signal.
-
-If either check fails, try a different model via `compare_models()` or add covariates
-that help explain the baseline trend.
+That is what step 2 is for. It checks the chosen candidate against the test window,
+data no choice was made on, by forecasting H steps from several origins, and stops the
+analysis if the forecasts are not good enough. Read its report, not just its verdict:
+see [Reading the check](diagnostics.md). The step 4 figure deliberately draws no fitted
+line before the event, because an in-sample fit's closeness to the data is not evidence
+that the forecast is right.
 
 ---
 
-**What block length should I use for the Moving Block Bootstrap?**
+**How do I analyse several series?**
 
-The default `block_length=14` is appropriate for daily data with moderate
-autocorrelation (approximately two weeks of temporal dependence). Block length is
-measured in observations, never calendar days -- 14 means 14 weeks on a weekly
-series -- and it is not automatically adapted to other data configurations.
+Write the loop yourself. There is no batch call, because the package declares no winner
+at step 1: a batch call would have to choose a candidate for each series automatically,
+and a failed check, which must stop that series, cannot be honoured inside a parallel
+map. The recipe:
 
-For non-daily data or series with substantially different autocorrelation structure,
-the default may produce CI coverage that is too narrow or too wide. Adjust via
-`config_overrides={"bootstrap": {"block_length": <value>}}`. Automated block length
-selection is not currently implemented.
+1. Give each series its own `series_label`, and its own seed derived from one master
+   seed with `derive_seed`, so the analyses are reproducible and independent.
+2. Declare and screen every series.
+3. Read each candidates report and choose a candidate per series.
+4. Check, fit and estimate each series.
+5. Report every verdict, including the failures.
+
+```python
+MASTER_SEED = 2026
+records = {}
+for name, frame in series.items():          # e.g. {"region_a": df_a, ...}
+    design = its2s.Design(
+        frame, date_col="week", outcome_col="deaths",
+        event_date="2025-12-29", horizon=3,
+        seed=its2s.derive_seed(MASTER_SEED, name),
+        output_dir="results/", series_label=f"heat_2025_{name}",
+    )
+    design.add_split("sp1", test_obs=52, primary=True)
+    design.add_cv("cv1", n_folds=3, fold_eval_obs=3)
+    design.add_family("prophet_xgb", n_trials=100)
+    declared = its2s.declare_design(design)
+    records[name] = its2s.screen_models(declared, data=frame)
+
+# Read each candidates report, then choose one id per series.
+chosen = {"region_a": "prophet_xgb/sp1/cv1", "region_b": "prophet_xgb/sp1/cv1"}
+
+verdicts = {}
+for name, candidate_id in chosen.items():
+    frame = series[name]
+    check = its2s.check_selected_model(records[name], candidate_id=candidate_id,
+                                       data=frame)
+    verdicts[name] = check.verdict
+    if check.verdict == "PASS":
+        fit = its2s.fit_final_model(check, data=frame)
+        its2s.estimate_excess(fit, data=frame)
+```
+
+A series whose check fails has no effect estimate. Report it as a failed check, not by
+leaving it out: dropping the series whose models did not hold up selects the results.
 
 ---
 
-**My bootstrap is producing many "simulation failure" warnings.**
+**What block length does the bootstrap use?**
 
-Warnings about failed bootstrap simulations typically mean the model failed to converge
-on some resampled series. Common causes:
+`block_length="auto"`, the default, resolves to a fixed 14 observations, whatever the
+sampling interval: 14 days on daily data, 14 weeks on weekly. It is not adapted to the
+series. An integer sets it explicitly:
 
-- Training window is too short for reliable refitting on bootstrap resamples.
-- The series contains extreme outliers that cause numerical instability.
-- NeuralProphet training stochasticity on short windows.
+```python
+result = its2s.estimate_excess(fit, data=df, block_length=8, run_label="block8")
+```
 
-If more than ~10% of simulations fail (the package warns at 50%), the CI coverage may
-be unreliable. Check whether the full series has enough data and whether outliers should
-be handled before running.
+Automatic block-length selection is planned together with a rebuild of the interval
+method. Until then, intervals are labelled not validated whatever the block length;
+see [the intervals](output_guide.md#the-intervals).
 
 ---
 
-**Can I use this package on weekly or monthly data?**
+**My bootstrap reports failed replications.**
 
-Yes. Frequency-dependent defaults resolve automatically, with two caveats:
+A replication fails when the model cannot be refit on one of the resampled series. The
+estimate record lists the failures and the report counts them; step 4 raises only if
+every replication failed. Many failures usually mean the pre-event series is short
+relative to the model, or contains extreme values that make refitting unstable.
 
-- ARIMA's seasonal period `m` defaults to `"auto"` and resolves from the series
-  frequency (daily 7, weekly 52, monthly 12). An explicit override
-  (`config_overrides={"models": {"arima": {"m": 52}}}`) is needed only for
-  frequencies outside that mapping (e.g. quarterly), where auto falls back to
-  `m=1` with a warning. Be aware of the runtime cost: on weekly data the resolved
-  `m=52` seasonal search can be substantially slower; set an explicit smaller `m` or
-  `seasonal: false` to trade seasonality for speed.
-- Series frequency itself is resolved automatically from the date column; the series
-  must be a complete, regularly spaced grid (no gaps or duplicate dates), or the
-  pipeline raises an error naming the first offending timestamp.
-- Consider adjusting `block_length` for the MBB (default 14 is calibrated for daily
-  data; block length is measured in observations, so 14 means 14 weeks on a weekly
-  series).
-- NeuralProphet's `n_lags` is likewise an observation count, not days: the default
-  14 is a 14-week autoregressive window on a weekly series. Consider whether that
-  window is what you mean.
+---
+
+**Can I use weekly, monthly or quarterly data?**
+
+Yes. The sampling interval is read from the date column, which must be a regular grid
+with no gaps or duplicate dates. Seasonality is declared in calendar terms (`annual`,
+`weekly`), and the package derives the period in observations from the sampling
+interval: annual is 52.18 on weekly data, 12 on monthly, 4 on quarterly. Everything you
+declare in observations (`horizon`, `test_obs`, `fold_eval_obs`, `block_length`) counts
+rows of the series, not days.
+
+Seasonal ARIMA on weekly data (m = 52) is much slower to search than on monthly data.
 
 ---
 
 **What is the minimum series length?**
 
-There is no hard minimum, but the series must be long enough to:
+There is no fixed minimum; step 0 tells you, before any fit, whether your declaration
+fits the series. In practice the series must support:
 
-1. Support the cross-validation framework (`min_train_obs` + at least one fold of
-   `test_obs` + `skip_obs` -- all observation counts, not calendar days).
-2. Provide a reliable test window (default 20% of pre-intervention observations) for
-   model selection.
+- a smallest fold that covers at least two seasonal cycles (criterion S4); with an
+  annual cycle that means more than two years of training data before the first fold's
+  cut;
+- a test window of at least the number of check origins times H (four origins at H = 3
+  need twelve observations);
+- a post-event window of at least H observations.
 
-Series shorter than about two years of daily observations will typically produce
-unstable tuning and cross-validation results. Shorter series are better served by
-simpler models (ARIMA) with reduced CV requirements.
+---
+
+**Why is yearly seasonality not switched on or off by the length of my data?**
+
+Because you declare it. Earlier versions let the model decide from the length of its
+own training data whether to fit an annual cycle, so the shortest folds in
+cross-validation could fit a different model from the final one. Now
+`set_seasonality` fixes the seasonal structure of every fit in the analysis: each fold,
+each check origin and the final fit carry exactly the declared cycles. Whether the
+shortest fits have seen the cycle often enough is what criterion S4 reports at step 0.
 
 ---
 
 ## Data
 
+**I have missing values in my outcome or a covariate.**
+
+Missing values, and missing time points, are an error at step 0. The package does not
+drop or interpolate them, because either choice changes the series the counterfactual
+is built from without the intervals knowing it. Impute before declaring, if
+appropriate, and state the method; the intervals do not include the imputation's
+uncertainty.
+
+---
+
 **My covariate is missing in part of the post-event window.**
 
-Covariates must be present for every row, including the entire post-event projection
-window. Options:
-
-- Shorten `holdout_days` to the period for which the covariate is available.
-- Drop the covariate if it cannot be extended.
-- Impute the post-event covariate externally (only appropriate if the imputed values
-  would not be affected by the event itself).
-
----
-
-**I have missing values in my outcome column.**
-
-By default, the pipeline raises a `ValueError` on missing outcome values. Two
-automated strategies are available:
-
-```python
-# drop rows with missing outcome
-run_single_its(df, ..., config_overrides={"data": {"missing_data": "drop"}})
-
-# linear interpolation
-run_single_its(df, ..., config_overrides={"data": {"missing_data": "interpolate"}})
-```
-
-For models sensitive to regular spacing (ARIMA, NeuralProphet), external imputation
-with explicit handling is preferred.
-
----
-
-**How do I switch to date-based splitting?**
-
-The default `split_method="percent"` sizes test/holdout windows as fractions of the
-available data. To pin the windows to fixed calendar durations instead:
-
-```python
-run_single_its(
-    df, intervention_date="2022-06-01",
-    config_overrides={
-        "periods": {
-            "split_method": "days",
-            "test_days": 365,
-            "holdout_days": 365,
-        },
-    },
-)
-```
-
-In `"days"` mode, windows are calendar time whatever the series frequency: on weekly
-data `test_days=365` spans about 52 observations. `test_days` must be strictly less
-than the calendar span of the pre-intervention data or the pipeline raises
-`ValueError` (a previously silent failure mode where the training split came back
-empty). To pin windows to exact observation counts instead, use
-`split_method="observations"` with `test_obs` / `holdout_obs` (both required, no
-defaults). Arguments belonging to a different `split_method` raise an error rather
-than being silently ignored.
-
----
-
-## Configuration
-
-**What is the `config_overrides` format?**
-
-`config_overrides` is a nested dict that mirrors the structure of `params.yaml`. It is
-merged on top of the package defaults at the highest priority:
-
-```python
-config_overrides = {
-    "periods": {"split_method": "days", "test_days": 180, "holdout_days": 90},
-    "bootstrap": {"n_sim": 500, "block_length": 14},
-    "models": {"arima": {"m": 52}},
-}
-```
-
-Inside `tune_model`, the search space also accepts double-underscore flattened keys
-for nested model parameters (e.g., `"xgb__max_depth"` for XGBoost's `max_depth`).
-
-**Why did my yearly seasonality disappear (or appear) when I changed the date range?**
-
-The Prophet-backed models ship `yearly_seasonality: auto`, and both Prophet and
-NeuralProphet resolve `auto` with the same rule: the yearly component is enabled only
-when the training history spans at least 730 days (two annual cycles). This is a hard
-boundary, not a gradual taper. A training window spanning 729 days gets no yearly
-component; one spanning 730 days gets a full one, at Fourier order 10.
-
-That matters most for a common setup: roughly two years of daily pre-period data. If
-your series has genuine annual structure and the component is disabled, the seasonal
-signal does not disappear -- it loads onto the trend instead, and the counterfactual
-forecast extrapolates that contaminated trend. The estimated effect absorbs the
-season, biased in whichever direction the season was moving at the intervention.
-
-its2s therefore reports the resolution in BOTH directions, as a `UserWarning` naming
-the observed span, the rule, and the override, so you can always see which side of
-the boundary your series landed on. Override the rule explicitly when you know your
-series better than the day count does:
-
-```python
-config_overrides = {
-    "models": {"prophet_xgb": {"prophet": {"yearly_seasonality": True}}},
-}
-```
-
-An explicit `True` or `False` is honored silently -- the report is only for `auto`.
-Setting it explicitly is the right move whenever your training window sits near 730
-days, in either direction.
+Covariates must be present on every row, including the whole post-event window, because
+the counterfactual forecast needs their values there. Shorten the horizon to the period
+for which the covariate is available, drop the covariate, or fill it from a source
+outside the package.

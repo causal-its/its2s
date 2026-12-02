@@ -187,12 +187,11 @@ class Design:
     """The declaration of one analysis, built piece by piece.
 
     Mutable while drafting; frozen once declared. preview() shows exactly
-    what declare_design would seal, and writes nothing.
+    what declare_design would seal, and writes nothing. Every argument after
+    data is passed by name.
 
     Parameters
     ----------
-    Every argument after data is passed by name.
-
     data : pd.DataFrame
         One row per observation. Copied here, so a later change to the
         caller's frame cannot change what is declared.

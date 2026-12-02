@@ -1,13 +1,18 @@
 # its2s
 
-`its2s` is an open-source Python package providing a modular framework for a two-stage interrupted time series (ITS) analysis pipeline using machine learning models. It includes tools for data splitting, cross-validation, hyperparameter tuning, different model types, moving-block bootstrap confidence intervals, and a full end-to-end workflow. For full reference material and documentation, please visit the [its2s website](https://causal-its.github.io/its2s/).
+`its2s` is an open-source Python package for two-stage interrupted time series (ITS)
+analysis. It estimates an event's effect on a series by forecasting the counterfactual
+from pre-event data and comparing the observed series against it, in five declared
+steps: declare and seal the design, screen candidate models on training data, check
+one chosen model once against held-back test data, refit it, and estimate the excess.
+Documentation, tutorials and reference material are on the [its2s website](https://itslab.io).
 
-## All documentation, tutorials, and reference material
+## Documentation
 
-- **[Setup](https://causal-its.github.io/its2s/installation/)** — install the package into a Python environment.
-- **[Quick Start](https://causal-its.github.io/its2s/quickstart/)** — minimal example using simulated data.
-- **[Tutorials](https://causal-its.github.io/its2s/tutorials/step1_data_splitting/)** — six step-by-step notebooks.
-- **[API Reference](https://causal-its.github.io/its2s/api/)** — public API docstrings.
+- **[Setup](https://itslab.io/installation/)**: install the package into a Python environment.
+- **[Quick Start](https://itslab.io/quickstart/)**: the five calls on simulated data.
+- **[Full workflow notebook](https://itslab.io/tutorials/step6_full_workflow/)**: the same, step by step.
+- **[API Reference](https://itslab.io/api/)**: public API docstrings.
 
 ## Installation quick reference
 
@@ -18,17 +23,36 @@ conda env create -f environment.yml
 conda activate its2s
 ```
 
-…or, without conda, `python3 -m venv venv && source venv/bin/activate && pip install -e .`
+...or, without conda, `python3 -m venv venv && source venv/bin/activate && pip install -e .`
 
-Optional extras: `[neural]` (NeuralProphet + PyTorch), `[dev]` (pytest), `[docs]`
-(MkDocs site), `[tutorials]` (re-executing the notebooks in `understanding_its2s/`
-via `scripts/execute_tutorials.sh`).
+Optional extras: `[dev]` (pytest), `[docs]` (MkDocs site), `[tutorials]`
+(re-executing the notebooks in `understanding_its2s/` via
+`scripts/execute_tutorials.sh`).
 
-## Public API quick reference
+## The five calls
 
 ```python
-from its2s import run_single_its, run_batch, compare_models, tune_model
+import its2s
+
+design = its2s.Design(
+    df, date_col="week", outcome_col="deaths",
+    event_date="2025-12-29", horizon=3, seed=42,
+    output_dir="results/", series_label="heat_2025",
+)
+design.add_split("sp1", test_obs=52, primary=True)
+design.add_cv("cv1", n_folds=3, fold_eval_obs=3)
+design.add_family("prophet_xgb", n_trials=100)
+
+declared = its2s.declare_design(design)                    # step 0: seal the design
+candidates = its2s.screen_models(declared, data=df)        # step 1: screen on training data
+check = its2s.check_selected_model(                        # step 2: one look at the test window
+    candidates, candidate_id="prophet_xgb/sp1/cv1", data=df)
+fit = its2s.fit_final_model(check, data=df)                # step 3: refit on all pre-event data
+result = its2s.estimate_excess(fit, data=df)               # step 4: excess with intervals
 ```
+
+The intervals step 4 reports have not been validated and are known to undercover;
+every record and report labels them so.
 
 ## Getting help
 

@@ -1,176 +1,154 @@
-# Diagnostics
+# Reading the check
 
-## Pre-event fit is the primary check
+Step 2, `check_selected_model`, is the one test in the workflow that can stop the
+analysis. It takes the candidate you chose at step 1 and asks whether it forecasts
+data it has never seen about as well as screening said it would. This page describes
+what it tests and how to read its report.
 
-Before interpreting any excess estimates, inspect `{model}_counterfactual.png`. The
-observed outcome and the model's expected (counterfactual) line should track closely
-throughout the pre-event period. If they diverge substantially before the event,
-the model has not captured the baseline trend, and the counterfactual projection into
-the post-event period is unreliable — regardless of what formal residual tests show.
+## What step 2 tests
 
-Visual inspection of the pre-event fit takes priority over all other diagnostics.
+The test window is the only pre-event data on which no choice was made: screening
+never saw it. Step 2 looks at it once.
 
----
+It does not forecast the whole test window in one shot. Instead it forecasts H steps
+ahead from each of several **origins** inside the test window, sealed at step 0. At
+each origin it refits the candidate, with its hyperparameters exactly as sealed, on
+every observation before that origin, and scores the next H observations. Each origin
+is a rehearsal of what steps 3 and 4 will do once for real: fit on everything before a
+date and forecast H steps past it.
 
-## Residual diagnostics
+- The first origin is the end of the training window, so its fit contains no test
+  data.
+- The last origin is H before the end of the test window, so its fit is the closest
+  rehearsal of step 3.
+- One origin is the **event-phase origin**: the latest test-window date at the same
+  point in the seasonal cycle as the event, because the forecast that matters is made
+  at that phase.
 
-Residual diagnostics are available on the `PipelineResult` object after calling
-`run_single_its`:
+What the errors describe is the **procedure**: the candidate as fit at each origin on
+the rows before it. Step 3 fits once more on every pre-event row and is not scored;
+its forecast error cannot be known, by design.
+
+## The check criteria
+
+| id | asks | statistic | default | basis |
+|----|------|-----------|---------|-------|
+| C1 | does it beat "same period last year"? | mean MASE across origins | < 1.0 | principled |
+| C2 | did error blow up out of sample? | mean RMSE across origins / step 1 tuning metric | <= 1.5 | convention |
+| C3 | is any origin catastrophically worse? | worst origin RMSE / median origin RMSE | <= 1.5 | convention |
+
+All three apply by default, and the verdict is PASS only if every selected criterion
+passes.
+
+- **C1** is the same question as S1, asked on unseen data: is the model better than
+  repeating last year's value?
+- **C2** divides the error on unseen data by the cross-validated error the candidate
+  was selected on. It measures selection optimism directly: a search that found a
+  setting which happened to suit the training folds shows up here as a ratio well
+  above 1. Both numbers are forecasts at about H, which is what makes the ratio
+  meaningful.
+- **C3** asks whether one origin is far worse than the others, as S2 does across
+  folds.
+
+No percentage-error criterion ships, because percentage error is undefined or
+explosive on count series with small or zero values.
+
+Thresholds are set at step 0 with `set_criteria`, and may be overridden at step 2 for
+the check criteria only:
 
 ```python
-result = run_single_its(df, intervention_date="2022-06-01")
-diag = result.diagnostics  # DiagnosticsResult | None
+check = its2s.check_selected_model(
+    candidates, candidate_id="prophet_xgb/sp1/cv1", data=df, C3=2.0)
 ```
 
-`diagnostics` is `None` if the model did not produce residuals (e.g., fit failed).
+Every override is stamped beside the threshold it replaced and printed in the report.
+`C1=None` deselects a criterion; at least one must stay selected.
 
-### Available fields
+## Reading the report
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `residual_mean` | `float` | Mean of model residuals on the training data |
-| `residual_std` | `float` | Standard deviation of residuals |
-| `acf` | `dict[int, float]` | Full residual ACF vector at lags 1..`max_lag` (the persisted descriptive record) |
-| `key_lags` | `list[int]` | The pre-specified inferential lags `{1, m}`; values are looked up in `acf` |
-| `params` | `dict` | `n`, `max_lag`, `m`, `freq_alias`, and any fallback notes |
-| `ljung_box_stat` | `float` | Ljung-Box test statistic |
-| `ljung_box_pvalue` | `float` | Ljung-Box p-value |
-| `ljung_box_lags` | `int \| None` | Pooled depth actually used, `min(2m, n // 5)` |
-| `shapiro_stat` | `float \| None` | Shapiro-Wilk test statistic (`None` if n > 5000) |
-| `shapiro_pvalue` | `float \| None` | Shapiro-Wilk p-value (`None` if n > 5000) |
-| `model_metadata` | `dict` | Model-specific metadata (varies by model) |
+The quick start's check report, abridged:
 
----
+```text
+  candidate          prophet_xgb/sp1/cv1
+  VERDICT            PASS
+  rationale          none given
+  prior checks on this data   0
+  The test window of this label is now SPENT.
 
-### Frequency-conditional lag semantics
+CHECK CRITERIA                                   value   threshold    set by   verdict
+  C1  mean MASE across origins                   0.695   < 1.0        default  PASS
+  C2  mean origin RMSE / step 1 CV RMSE          1.207   <= 1.5       default  PASS
+  C3  worst origin RMSE / median origin RMSE     1.416   <= 1.5       default  PASS
 
-Lags are row counts, so their meaning changes with the series frequency: lag 7 is
-weekly structure on daily data and nothing in particular on weekly data. The
-diagnostics therefore derive their lag choices from the resolved series frequency
-rather than assuming daily data. The seasonal period `m` is the dominant cycle of
-the frequency — daily 7, weekly 52, monthly 12 — the same mapping the metrics use
-for the MASE benchmark. Frequencies outside that mapping fall back loudly (a
-warning is emitted, `params["notes"]` records the substitution).
+ORIGINS  (4 origins, each fit on every row before it and forecast H = 3 rows)
+    origin       fit span                    n        RMSE        MAE     MASE
+  1 2024-12-30   2021-01-04 .. 2024-12-23   208       10.86       8.69    0.550  event phase
+  2 2025-04-21   2021-01-04 .. 2025-04-14   224        9.81       9.43    0.593
+  3 2025-08-18   2021-01-04 .. 2025-08-11   241       14.27       9.74    0.627
+  4 2025-12-08   2021-01-04 .. 2025-12-01   257       17.79      15.58    1.010
+  maximum seasonal gap 0.33: the largest share of the cycle no origin tests
+```
 
-The diagnostic splits into three layers computed once:
+How to read it:
 
-- **The persisted record** — `acf`, the full ACF vector at lags
-  1..`max_lag = min(n // 2, n - 30)` (beyond `n // 2` an estimate uses fewer than
-  half the data; 30 pairs is the floor below which an ACF estimate stops being an
-  estimate). Nothing is invisible: on a weekly series the annual lag 52 is in the
-  vector whenever the series can support it.
-- **The inferential claim** — `key_lags = {1, m}`, deliberately minimal: lag 1 is
-  frequency-invariant short-range dependence; `m` is the dominant seasonal cycle.
-  Every key lag is a pre-specified check. A key lag the series is too short to
-  estimate is reported as `NaN` with a warning naming the reason — "cannot
-  estimate the annual lag" is itself diagnostic information.
-- **The picture** — the correlogram plot (`{model}_residual_acf.png`, written to
-  the run output directory) renders the persisted vector with the key lags
-  marked; it never recomputes.
+- **The verdict is taken on the mean across origins.** Read the origins too. Here the
+  last origin, the closest rehearsal of the final fit, has a MASE of 1.01, no better
+  than the seasonal naive forecast. The verdict still passes; whether that origin
+  worries you is a judgment the report leaves to you, and is worth stating in a paper.
+- **C2 near 1** means the candidate forecasts unseen data about as well as its
+  cross-validation said. Well above 1 means screening was optimistic.
+- **The event-phase origin** is the rehearsal at the same point in the cycle as the
+  event. A poor score there matters more than its share of the mean suggests.
+- **The maximum seasonal gap** is the largest share of the seasonal cycle that no
+  origin tests. Above 0.5 is warned about at step 0: a large part of the year is
+  unrehearsed.
+- **Prior checks on this data** counts earlier check records, under the same
+  `output_dir`, on the same pre-event data. A second check after a failed one is
+  weaker evidence than the first, and the count says how many there were.
+- **The multiplicity** from step 1 is repeated: how many candidates the choice was
+  made among, and how many fits produced them. Report both counts.
 
-A value above ~0.2 in absolute terms at a key lag warrants investigation. The
-rest of the vector is descriptive context, not a menu of hypothesis tests: with
-~70 lags, some will exceed the naive threshold by chance.
+## When the check fails
 
----
+A FAIL is returned as a record, not raised as an error, and the analysis stops there.
+`fit_final_model` accepts only a passing check record, so no effect estimate can be
+reached from a failed check, and there is no argument to proceed anyway: an
+overridable honesty check would not be one.
 
-### Residual plots
+Single use is enforced. Once step 2 has run under a `series_label`, pass or fail, its
+test window is spent, and a second call under that label is refused.
 
-When an `output_dir` is supplied, four residual diagnostic plots are written
-alongside the counterfactual figure. All four describe the train-only fit — the
-model fit on the training window — until the final refit lands (GH #63), after
-which they follow the final fit automatically. The same values are persisted in
-`{model}_diagnostics.csv` (see the [output guide](output_guide.md)).
+The only way forward is to change the design and declare it again under a new
+`series_label`. Before you do, read why it failed:
 
-| File | Shows |
-|------|-------|
-| `{model}_residual_acf.png` | The persisted ACF vector (never recomputed) over lags 1..`max_lag`, with the key lags `{1, m}` marked and labeled. The bands are 95% white-noise nulls (`+/-1.96/sqrt(n)`), the reference for "is this lag distinguishable from noise" |
-| `{model}_residual_pacf.png` | Partial ACF over the same lag range (capped at `n // 2 - 1`), computed at plot time via statsmodels (`method="ywm"`). Same bands, so the two correlograms read in parallel |
-| `{model}_residuals_over_time.png` | Raw training residuals against the training dates; NaN residuals (e.g. NeuralProphet AR warmup) appear as gaps. Look for drift, variance changes, or clusters |
-| `{model}_residual_qq.png` | Normal QQ plot of the residuals; the visual companion of the Shapiro-Wilk test |
+- **C1 fails**: the model is no better than repeating last year. Consider whether the
+  series has the seasonal structure you declared, whether a simpler family would do,
+  or whether the training window is too short to learn the cycle.
+- **C2 fails**: screening was optimistic. The search may have tuned to the folds; a
+  smaller budget, `n_trials=0`, or narrower `bounds` reduce how much the search can
+  overfit.
+- **C3 fails**: one stretch of the test window is far harder than the rest. Look at
+  which origin, and at what happened in the series there.
 
-When the series is too short to reach the dominant seasonal lag
-(`max_lag < m`), the correlograms say so on the figure instead of silently
-truncating; when it is too short for any lag, an annotated placeholder is
-written (with a warning) so the run's file inventory stays stable.
+The test window has now been seen, and a redeclaration cannot make it unseen. The
+package counts the earlier check and prints that count in every report from step 2
+on, so a reader can see that the analysis that went forward was not the first.
 
-The correlogram is what makes structure at unexpected lags visible: on a weekly
-series, unmodeled annual seasonality shows up at lag 52 — a lag no fixed
-daily-shaped report would surface.
+## After the check: the final fit and the figure
 
----
+`fit_final_model` refits the candidate once on the training and test windows together,
+so the forecast starts from the observation before the event. Nothing is forecast or
+scored there. `estimate_excess` then forecasts the post-event window.
 
-### Ljung-Box test
+The step 4 figure, `04-counterfactual.png`, shows the observed series throughout and
+the counterfactual forecast with its interval over the post-event window only. It
+draws no fitted line over the pre-event data: an in-sample fit's closeness to the
+observations is not evidence that the forecast is right, and step 2 is where that
+evidence comes from. The test window is shaded and labelled "test (used in the final
+fit)".
 
-Tests whether the model residuals are serially independent (white noise), pooled
-over `min(2m, n // 5)` lags — the seasonal prescription, power-capped. Computed
-via `statsmodels.stats.diagnostic.acorr_ljungbox`; the depth actually used is
-always reported in `ljung_box_lags`.
-
-- **Null hypothesis**: residuals are independent (no remaining autocorrelation).
-- **Significant p-value** (< 0.05): the model has not captured all temporal dependence
-  in the pre-event series. Remaining autocorrelation invalidates the standard MBB
-  assumption that blocks of residuals are approximately exchangeable at the chosen
-  block length.
-- **When the cap binds** (`n // 5 < m`, common for weekly series): the pooled
-  window cannot reach the seasonal lag, and `params["notes"]` says so. In that
-  regime the key-lag ACF at `m` carries the seasonal check directly; pooling to
-  `2m` anyway would destroy the test's power.
-
-**Action**: try a different model (`compare_models()`), add covariates that explain
-the remaining structure, or verify that the seasonal period (`m` for ARIMA,
-`"auto"` by default: resolved from the series frequency with a loud non-seasonal
-fallback) is correctly specified.
-
----
-
-### Shapiro-Wilk test
-
-Tests whether the model residuals are normally distributed.
-
-- Skipped automatically when the training series length exceeds 5000 observations
-  (both fields are `None` in that case).
-- **Non-normality does not invalidate the MBB confidence interval**, which is
-  nonparametric. However, strongly skewed or heavy-tailed residuals may indicate a
-  mis-specified outcome distribution (for example, sparse count outcomes that produce
-  many zero residuals and occasional large outliers).
-
-**Action**: inspect residual distribution visually; consider log-transforming the
-outcome or switching to a model better suited to count data.
-
----
-
-### Residual mean
-
-A `residual_mean` far from zero indicates systematic bias in the model's training
-predictions. Mild bias is common and does not disqualify the counterfactual, but large
-systematic over- or under-prediction suggests the model is missing a structural feature
-of the series.
-
----
-
-## Interpreting confidence interval width
-
-The width of the 95% empirical CI reflects prediction uncertainty from both sources
-captured by the MBB:
-
-- **Series variability**: noisier outcomes naturally produce wider CIs.
-- **Model uncertainty**: poor pre-event fit amplifies the CI width.
-
-A total excess CI that spans zero means the data are statistically consistent with
-no effect at the 95% level. This is distinct from the effect being absent — it means
-the uncertainty is too large to distinguish an effect from noise at this sample size.
-
----
-
-## What to do when diagnostics flag a problem
-
-| Problem | Likely cause | Action |
-|---------|-------------|--------|
-| Ljung-Box p < 0.05 | Remaining autocorrelation | Try a different model; check `m`; add covariates |
-| High ACF at lag 1 | Short-range dependence not captured | Try a different model; add covariates |
-| High ACF at the seasonal key lag `m` | Unmodeled seasonality at the dominant cycle | Verify the ARIMA `m`; check Prophet seasonality config |
-| Key lag reported as `NaN` | Series too short to estimate that lag | Treat the seasonal check as unavailable; extend the training window if possible |
-| Non-normal residuals | Mis-specified distribution or outliers | Inspect for outliers; consider log-transforming outcome |
-| Large `residual_mean` | Systematic bias | Add missing predictors; check for trend mis-specification |
-| Large test RMSE vs the outcome scale | Model does not generalize | Run `compare_models()`; add covariates; extend training window |
+!!! warning "Intervals are not validated"
+    The coverage of the intervals step 4 reports has not been validated, and they are
+    known to undercover. The bootstrap draws noise from the in-sample residuals, which
+    understate forecast error, especially for `prophet_xgb`, and for differenced ARIMA
+    at long horizons. See the [output guide](output_guide.md#the-intervals).

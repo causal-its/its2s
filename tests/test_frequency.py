@@ -1,8 +1,7 @@
 # Description: Tests for its2s.frequency (series frequency resolution, GH #48/#52).
-#   Covers: resolution of daily/weekly/monthly grids, rejection of gaps,
-#   duplicates, unsorted and too-short series, and the pipeline-facing
-#   contract (resolved alias injected for NeuralProphet, gap after
-#   missing_data="drop" fails loudly).
+#   Covers: resolution of daily, weekly, monthly and hourly grids; rejection
+#   of gaps, duplicate dates, unsorted, too-short, missing and mixed-frequency
+#   series; and the SeriesFrequency dataclass.
 # Usage: python -m pytest tests/test_frequency.py -v --tb=short
 # Dependencies: pytest, pandas, its2s
 

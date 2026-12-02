@@ -1,210 +1,190 @@
-# Interpreting Outputs
+# Output guide
 
-## How excess is computed
+Every step writes automatically, under `output_dir/series_label/`, one directory per
+step. Nothing has to be saved by hand, and nothing is timestamped into a path: the
+`series_label` you choose is the name of the analysis, and declaring again means a new
+label.
 
-For each time point in the post-event period:
-
-- **Expected** (counterfactual): what the model estimates the outcome would have been
-  absent the event, based on the pre-event trend.
-- **Excess** = observed − expected.
-- **95% empirical CI**: derived from the 2.5th and 97.5th percentiles of 1000 Moving
-  Block Bootstrap (MBB) iterations. The CI is empirical and asymmetric — the point
-  estimate does not necessarily fall at the midpoint of the interval.
-- **`excess_pct`** = (excess / expected) × 100. This is the attributable fraction
-  expressed as a percentage.
-
-A negative excess indicates fewer observed events than expected — the event was
-associated with a reduction in the outcome.
-
----
-
-## Output files
-
-All output files are written to the `output_dir` you specify. File names include the
-`model_name` (e.g., `prophet_xgb`).
-
-### `{model}_excess.csv` — per-observation excess estimates
-
-One row per post-event time point.
-
-| Column | Description |
-|--------|-------------|
-| `date` | Date of the observation |
-| `observed` | Observed outcome value |
-| `expected` | Counterfactual prediction (what the model predicts absent the event) |
-| `expected_ci_lo` | Lower bound of the 95% eCI for the expected value |
-| `expected_ci_hi` | Upper bound of the 95% eCI for the expected value |
-| `excess` | `observed` − `expected` |
-| `excess_ci_lo` | Lower bound of the 95% eCI for excess |
-| `excess_ci_hi` | Upper bound of the 95% eCI for excess |
-| `excess_pct` | `excess / expected × 100` |
-| `excess_pct_ci_lo` | Lower bound of the 95% eCI for `excess_pct` |
-| `excess_pct_ci_hi` | Upper bound of the 95% eCI for `excess_pct` |
-
----
-
-### `{model}_excess_period.csv` — period-level aggregation
-
-One row per defined period. By default, one row for "Full holdout" covering the entire
-post-event window. Custom sub-periods are defined via `excess_periods` in the config;
-each period is delimited in exactly one explicit unit family: `start_offset_days` /
-`end_offset_days` (calendar days from the holdout start, inclusive end) or
-`start_offset_obs` / `end_offset_obs` (observation counts into the holdout, inclusive
-end). See the `excess_periods` example in `params.yaml`.
-
-| Column | Description |
-|--------|-------------|
-| `period` | Period label (e.g., "Full holdout") |
-| `start_date` | First date of the period |
-| `end_date` | Last date of the period |
-| `n_obs` | Number of observations (rows) in the period |
-| `total_observed` | Sum of observed values over the period |
-| `total_expected` | Sum of expected (counterfactual) values over the period |
-| `total_excess` | `total_observed` − `total_expected` |
-| `excess_ci_lo` | Lower bound of the 95% eCI for total excess |
-| `excess_ci_hi` | Upper bound of the 95% eCI for total excess |
-| `excess_pct` | `total_excess / total_expected × 100` |
-
----
-
-### `{model}_ate_summary.csv` — average treatment effect summary
-
-Two rows summarizing the overall effect.
-
-| Column | Description |
-|--------|-------------|
-| `metric` | "Total ATE" or "Mean ATE per obs" |
-| `estimate` | Point estimate |
-| `ci_lo` | Lower bound of the 95% eCI |
-| `ci_hi` | Upper bound of the 95% eCI |
-| `n_obs` | Number of post-event observations in the summary |
-
-Access programmatically:
-
-```python
-from its2s import calc_ate_summary
-
-ate = calc_ate_summary(result.excess_table)
-print(ate)
+```text
+<output_dir>/<series_label>/
+  00_design/      00-design.json  00-design_report.txt  00-design_plot.png
+  01_screening/   01-candidates.json  01-candidates_report.txt
+  02_check/       02-check.json  02-check_report.txt
+  03_fit/         03-fit.json  03-model/
+  04_estimate/    main/         04-estimate.json  04-estimate_report.txt
+                                04-counterfactual.csv  04-excess_table.csv
+                                04-counterfactual.png
+                  <run_label>/  the same five files, one directory per step 4 run
 ```
 
----
+Each step's files are written together, in one move, and made read-only. In every
+directory the JSON file is the record and is canonical; the text report is rendered
+from it and computes nothing of its own.
 
-### `{model}_metrics.csv` — model performance on train and test windows
+## Records
 
-Each reported metric has one job:
+Each JSON record is **sealed**: it carries a hash of its own contents. Loading a record
+whose contents no longer match the hash raises `SealError`, so an edited record cannot
+be passed to the next step. Each record embeds the record before it, and each step
+accepts only its predecessor's record type, which is how the order of the steps is
+enforced.
 
-| Column | Description |
-|--------|-------------|
-| `window` | "train" or "test" |
-| `rmse` | Root mean square error: accuracy on the mean, the model-selection metric |
-| `mae` | Mean absolute error: accuracy in native outcome units, robust |
-| `mape` | Mean absolute percentage error: percentage communication. `NaN` (with a warning) when the window contains zero actuals — skipping zeros would silently drop the hardest observations |
-| `mase` | Seasonal-naive benchmark ratio: model MAE over the in-sample MAE of the `m`-period seasonal naive. Below 1 = beats the benchmark. This is a benchmark comparison, not an accuracy metric |
-| `mase_m` | The benchmark period `m`. Derived from the series frequency when `metrics.seasonality` is `"auto"` (daily 7, weekly 52, monthly 12) |
-| `mase_denominator` | The benchmark's in-sample seasonal-naive MAE, in native units. The ratio is meaningless without it |
+Every step from 1 on also checks the data you pass it against the **data fingerprint**
+sealed at step 0, a hash of the series' dates and values. The data is never copied into
+the records.
 
-**How to use**: assess these before interpreting excess estimates. The test window
-performance is the most important signal — it measures how well the model would have
-tracked the outcome in the pre-event period it was not trained on. Large test RMSE
-relative to the outcome's scale, or a test MASE near or above 1 (no better than
-carrying forward the last seasonal cycle), indicates that the counterfactual is
-unreliable.
-
----
-
-### `{model}_diagnostics.csv` — residual diagnostics (tidy long format)
-
-One row per diagnostic statistic; the full persisted ACF vector gets one row per
-lag. The resolved series frequency, the seasonal period `m`, and the residual
-count `n` repeat on every row, so each value is self-describing: a lag is always
-in observations of the resolved frequency (on weekly data, lag 52 is 52 weeks),
-never calendar days.
-
-These diagnostics describe the train-only fit: the model fit on the training
-window whose residuals are available before the event (GH #63 tracks the final
-refit; once it lands, this file follows the final fit automatically).
-
-| Column | Description |
-|--------|-------------|
-| `model_name` | Model the residuals come from |
-| `section` | Row group: `summary`, `acf`, `ljung_box`, `shapiro`, or `params` |
-| `statistic` | Statistic name (e.g., `residual_mean`, `acf`, `ljung_box_pvalue`, `shapiro_stat`, `max_lag`) |
-| `lag` | Lag for `acf` rows; empty otherwise |
-| `lag_units` | `observations` on lag-bearing rows (`acf`, `ljung_box_lags`, `max_lag`); empty otherwise |
-| `value` | The statistic's value; empty when `status` is not `ok` |
-| `status` | `ok` (computed, finite), `nan` (computed, result NaN), or `not_computed` (a precondition failed, e.g. the series is too short) |
-| `note` | The reason on non-`ok` rows (e.g. `n <= 15: Ljung-Box skipped`, `key lag 52 exceeds max_lag=30`) |
-| `freq_alias` | Resolved pandas frequency alias of the series (e.g. `D`, `W-SUN`) |
-| `m` | Dominant seasonal period in observations (daily 7, weekly 52, monthly 12); empty when the frequency has no mapped cycle |
-| `n` | Number of residuals after dropping NaNs |
-
-`status` is the column to check before reading `value`: an empty `value` cell
-alone does not distinguish a statistic that failed its precondition from one
-that was computed and returned NaN.
-
-**How to use**: the key lags `{1, m}` carry the pre-specified checks (see
-[Diagnostics](diagnostics.md)); the rest of the ACF rows are the descriptive
-record that makes structure at unexpected lags visible in the file itself.
-
----
-
-### `{model}_counterfactual.png` — visual assessment
-
-Displays the full observed outcome series alongside the counterfactual prediction with
-a 95% eCI ribbon. The event period is shaded.
-
-Visual inspection of the **pre-event portion** of this plot is the primary diagnostic
-check: the observed and predicted lines should track closely before the event. If they
-diverge substantially in the pre-event window, the counterfactual is not credible
-regardless of what the numeric metrics show. See [Diagnostics](diagnostics.md) for
-guidance on what to do when the fit is poor.
-
----
-
-### Residual diagnostic plots — four PNGs per run
-
-Four residual plots are written alongside the counterfactual figure. Like
-`{model}_diagnostics.csv`, they describe the train-only fit until the final
-refit lands (GH #63). See [Diagnostics](diagnostics.md#residual-plots) for how
-to read each one.
-
-| File | Content |
-|------|---------|
-| `{model}_residual_acf.png` | ACF correlogram of the persisted diagnostics vector, key lags `{1, m}` marked, 95% white-noise bands |
-| `{model}_residual_pacf.png` | PACF correlogram over the same lag range, computed at plot time |
-| `{model}_residuals_over_time.png` | Raw training residuals against the training dates |
-| `{model}_residual_qq.png` | Normal QQ plot of the training residuals |
-
-These plots honor `output.plot_dpi`, `output.plot_colors`, and
-`output.plot_font_sizes` from the config. `output.plot_figsize` applies to the
-counterfactual figure only; the diagnostic plots use fixed shapes suited to
-their content (wide correlograms, square QQ).
-
----
-
-## Accessing outputs in Python
-
-All outputs are also available on the returned `PipelineResult` object without writing
-to disk:
+A record can be reloaded in a later session, from the record file, its step directory
+or, for steps 0 to 3, the label directory:
 
 ```python
-result = run_single_its(df, intervention_date="2022-06-01")
-
-# Per-observation excess table (ExcessResult)
-print(result.excess_table.obs_excess)
-
-# Period-level aggregation
-print(result.excess_table.period_excess)
-
-# ATE summary
-from its2s import calc_ate_summary
-print(calc_ate_summary(result.excess_table))
-
-# Train/test metrics
-print(result.metrics_train)  # MetricsResult
-print(result.metrics_test)
-
-# Residual diagnostics
-print(result.diagnostics)
+declared = its2s.DesignRecord.load("results/quickstart")
+candidates = its2s.CandidatesRecord.load("results/quickstart")
+check = its2s.CheckRecord.load("results/quickstart")
+fit = its2s.FitRecord.load("results/quickstart")
+result = its2s.EstimateRecord.load("results/quickstart/04_estimate/main")
 ```
+
+Every record has `report()`, which returns its text report, and `to_dict()`, which
+returns the record as plain JSON values.
+
+## Step 0: `00_design/`
+
+- `00-design.json`: everything declared, both as typed and as resolved: the windows of
+  every split with dates, counts and seasonal coverage; every fold of every
+  combination; the check origins; the families and their resolved search spaces; the
+  criteria and whether each threshold was defaulted; the derived seeds; the
+  exploration boundary if `explore` was recorded; whether the starter was used; the
+  declaration time; the data fingerprint; the package version.
+- `00-design_report.txt`: the same, as the text `declare_design` printed.
+- `00-design_plot.png`: the design figure, a timeline of folds, test window, origins
+  and post-event window, above a count of how many folds used each date.
+  `declared.figure()` redraws it.
+
+## Step 1: `01_screening/`
+
+- `01-candidates.json`: for every candidate, its best setting, every fold's RMSE and
+  MASE, the in-sample error, the search spread across trials, the default
+  configuration's score, every criterion's value, threshold and verdict, and, for a
+  candidate that failed to fit, its error. Also the multiplicity: the number of
+  candidates and of fits.
+- `01-candidates_report.txt`: the candidate index and one table per combination.
+
+## Step 2: `02_check/`
+
+- `02-check.json`: the chosen candidate, the rationale, each origin's fit span and
+  errors, each criterion's value, threshold, any override and verdict, the overall
+  verdict, the count of prior checks on this data, whether the split was chosen after
+  evidence, and the mark that the test window is spent.
+- `02-check_report.txt`: the report described in [Reading the check](diagnostics.md).
+
+## Step 3: `03_fit/`
+
+- `03-fit.json`: the candidate, its sealed parameters, the rows it was fit on, and the
+  hash of every model file.
+- `03-model/`: the fitted model, in files specific to the family (for `prophet_xgb`,
+  the Prophet and XGBoost models as JSON). `fit.model()` loads it, after checking each
+  file against its hash.
+
+## Step 4: `04_estimate/<run_label>/`
+
+Step 4 is the one step that may run more than once under a label, for example at a
+different interval level or for different sub-periods. Each run gets its own directory,
+named by `run_label`. The first run is `main` by default; a second run needs a label
+of its own, and an existing run label is refused.
+
+```python
+result90 = its2s.estimate_excess(fit, data=df, level=0.90, run_label="level90")
+```
+
+- `04-estimate.json`: the settings of the run, every per-step and per-period value
+  with its interval, the bootstrap's resolved settings and any failed replications,
+  the caveats, and the provenance: the hash and path of the design, candidates, check
+  and fit records.
+- `04-estimate_report.txt`: the excess by period, the bootstrap settings, the caveats
+  and the provenance.
+- `04-counterfactual.csv`: one row per observation from the start of the series.
+- `04-excess_table.csv`: one row per period.
+- `04-counterfactual.png`: the observed series and the post-event counterfactual with
+  its interval.
+
+### `04-counterfactual.csv`
+
+| column | meaning |
+|--------|---------|
+| `date` | the observation's date |
+| `window` | `training`, `test` or `post_event` |
+| `observed` | the observed outcome |
+| `forecast` | the counterfactual forecast; empty before the event |
+| `counterfactual_prediction95_lo`, `_hi` | the interval for the counterfactual |
+| `excess` | observed minus forecast |
+| `excess_prediction95_lo`, `_hi` | the interval for the excess |
+| `excess_pct` | excess as a percentage of the forecast |
+| `excess_pct_prediction95_lo`, `_hi` | the interval for the percent excess |
+
+On every row before the event the forecast, interval and excess columns are empty:
+step 4 forecasts the post-event window only. Interval columns name their type and
+level in full, so a 90% confidence interval is `excess_confidence90_lo`.
+
+### `04-excess_table.csv`
+
+One row per period: `full_window`, the whole post-event window, and each declared
+sub-period.
+
+| column | meaning |
+|--------|---------|
+| `period`, `first`, `last`, `n` | the period's name, first and last dates (inclusive) and number of observations |
+| `observed`, `forecast` | totals over the period |
+| `excess`, `excess_prediction95_lo`, `_hi` | the total excess and its interval |
+| `excess_pct`, `excess_pct_prediction95_lo`, `_hi` | the percent excess and its interval |
+| `point_outside_interval` | True when the point estimate falls outside its own interval |
+| `median_path_minus_point` | how far the median bootstrap path sits from the point estimate |
+
+`result.excess_table()` returns the same table as a DataFrame. Totals and percent
+excess are formed within each bootstrap path and then summarised across paths, so the
+percent interval is not the excess interval divided by the forecast.
+
+The last two columns are diagnostics. A point estimate outside its own interval, or a
+median path far from it, means the bootstrap paths are shifted relative to the
+forecast, and the interval should be read with that in mind.
+
+## The intervals
+
+!!! warning "Intervals are not validated"
+    The coverage of these intervals has not been validated, and they are known to
+    undercover: a 95% interval contains the true excess less often than 95% of the
+    time. Every record, report, table and figure labels them this way.
+
+Step 4 forms its intervals by a moving block bootstrap: it resamples blocks of the
+final model's in-sample residuals, adds them to the fitted values to make new
+pre-event series, refits the model on each, and forecasts the post-event window again.
+The spread of those forecasts gives the interval. Three things are known to make it too
+narrow:
+
+- In-sample residuals understate forecast error, most for `prophet_xgb`, which fits its
+  training data closely, and for differenced ARIMA at long horizons.
+- The added noise is not propagated through the model's dynamics.
+- The residual noise is pooled across seasons.
+
+The arguments:
+
+- `interval_type="prediction"` (the default) is the interval for the observed excess:
+  it includes the noise of the post-event observations themselves.
+  `"confidence"` is the interval for the expected excess, and is narrower.
+- `level=0.95` and `n_replications=1000` are the defaults. Step 4 refits the model once
+  per replication, so it takes about `n_replications` times as long as step 3.
+- `block_length="auto"` resolves to a fixed 14 observations, whatever the sampling
+  interval, until the interval method is rebuilt. An integer sets it.
+
+## The figure's style
+
+`style` sets the step 4 figure's presentation and nothing else:
+
+```python
+result = its2s.estimate_excess(
+    fit, data=df, run_label="styled",
+    style={"colors": {"observed": "black", "counterfactual": "tab:blue"},
+           "fonts": {"title": 14}, "figsize": (10, 4), "dpi": 200})
+```
+
+`colors` takes any of `observed`, `counterfactual`, `event`, `training`, `test` and
+`post_event`; `fonts` any of `title`, `axis_label`, `tick` and `legend`.

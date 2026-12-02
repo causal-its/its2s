@@ -1,144 +1,175 @@
 # Quick Start
 
-## Minimal example using simulated data
+`its2s` estimates the effect of an event on a time series by forecasting what the
+series would have done without the event (the counterfactual) and comparing the
+observed values against that forecast. The analysis is five calls, made one at a
+time, in a fixed order:
 
-The pipeline expects a sorted time index and outcome column (defaults: `ds`, `y`). Defaults in `its2s/params.yaml` size the pre-intervention test window as 20% of the pre-event data and use the full post-event period as the holdout, with 1000 bootstrap draws—fine for real analyses but slow for a smoke test. The example below builds a fake daily series and passes **`config_overrides`** to pin the windows to fixed day counts and shrink the bootstrap so it finishes in a reasonable time.
+| step | call | what it does |
+|------|------|--------------|
+| 0 | `declare_design` | checks the whole analysis you declared and seals it to disk before any model is fit |
+| 1 | `screen_models` | scores the candidate models on the training window only |
+| 2 | `check_selected_model` | checks the ONE candidate you choose against the test window, once; a failure ends the analysis |
+| 3 | `fit_final_model` | refits that candidate on all pre-event data |
+| 4 | `estimate_excess` | forecasts the post-event window and reports the excess with intervals |
+
+Each call takes the record the previous one returned, so the order cannot be
+skipped: a failed check never produces the record that step 3 needs.
+
+## A complete run on simulated data
+
+The script below builds five years of weekly counts with an annual cycle and adds
+about 15 percent to the last three weeks, the "event". It then runs all five steps.
+It takes a few minutes, most of it in step 4's bootstrap.
 
 ```python
 import numpy as np
 import pandas as pd
-from its2s import run_single_its
+import its2s
 
-rng = np.random.default_rng(42)
-intervention_date = "2022-06-01"
+# Five years of weekly counts with an annual cycle; the last three weeks are
+# raised by about 15 percent.
+rng = np.random.default_rng(1)
+weeks = pd.date_range("2021-01-04", periods=5 * 52 + 3, freq="W-MON")
+t = np.arange(len(weeks))
+baseline = 200 + 0.1 * t + 25 * np.sin(2 * np.pi * t / 52.18)
+event_date = weeks[-3]
+deaths = rng.poisson(baseline * np.where(weeks >= event_date, 1.15, 1.0))
+df = pd.DataFrame({"week": weeks, "deaths": deaths})
 
-# using shorter windows + fewer bootstrap draws than package defaults for a faster demo.
-# split_method="days" opts out of the percent default so test_days/holdout_days are honored.
-config_overrides = {
-    "periods": {"split_method": "days", "test_days": 90, "holdout_days": 90},
-    "bootstrap": {"n_sim": 100},
-}
-
-dates = pd.date_range("2020-01-01", "2022-09-30", freq="D")
-n = len(dates)
-t = np.arange(n)
-seasonal = 10 * np.sin(2 * np.pi * t / 365.25)
-trend = 0.02 * t
-noise = rng.normal(0, 2, n)
-y = 100 + trend + seasonal + noise
-
-# small level shift after the intervention so the excess is non-trivial.
-intervention = pd.Timestamp(intervention_date)
-y = y.astype(float)
-y[dates >= intervention] += 5
-
-df = pd.DataFrame({"ds": dates, "y": y})
-
-result = run_single_its(
-    df,
-    intervention_date=intervention_date,
-    model_name="prophet_xgb",
-    config_overrides=config_overrides,
-    seed=42,
+# Step 0: declare the analysis.
+design = its2s.Design(
+    df, date_col="week", outcome_col="deaths",
+    event_date=event_date, horizon=3, seed=42,
+    output_dir="results/", series_label="quickstart",
 )
+design.set_seasonality(cycles=["annual"])
+design.add_split("sp1", test_obs=52, primary=True)
+design.add_cv("cv1", n_folds=3, fold_eval_obs=3)
+design.add_family("prophet_xgb", n_trials=10)
+
+declared = its2s.declare_design(design)                   # step 0
+candidates = its2s.screen_models(declared, data=df)       # step 1
+check = its2s.check_selected_model(                       # step 2
+    candidates, candidate_id="prophet_xgb/sp1/cv1", data=df)
+fit = its2s.fit_final_model(check, data=df)               # step 3
+result = its2s.estimate_excess(fit, data=df, n_replications=200)   # step 4
+
+print(result.excess_table())
 ```
 
-Omit `output_dir` if you only need the returned results within your session. To save outputs:
+What each piece of the declaration means:
 
-```python
-from pathlib import Path
+- `event_date` is the first date of the post-event window, and `horizon=3` is the
+  number of observations after it over which the effect is estimated (H). Neither
+  has a default.
+- `add_split("sp1", test_obs=52, primary=True)` holds back the last 52 pre-event
+  weeks as the **test window**. Everything before it is the **training window**. See
+  [Declaring the design](data_prep.md) for the three windows.
+- `add_cv("cv1", n_folds=3, fold_eval_obs=3)` scores each model on three
+  forward-chaining folds inside the training window, each forecasting 3 weeks, the
+  same distance as H.
+- `add_family("prophet_xgb", n_trials=10)` screens the Prophet-plus-XGBoost family
+  with 10 hyperparameter trials. Ten keeps this example quick; a real analysis uses
+  more (the starter design uses 100).
+- `seed=42` is the master seed. Every random draw in the analysis derives from it.
 
-result = run_single_its(
-    df,
-    intervention_date=intervention_date,
-    model_name="prophet_xgb",
-    config_overrides=config_overrides,
-    output_dir=Path("./its2s_outputs"),
-    seed=42,
-)
-```
+Every step prints a report and writes its record under `results/quickstart/`. The
+[output guide](output_guide.md) lists every file.
+
+!!! warning "Intervals are not validated"
+    The coverage of the intervals `estimate_excess` reports has not been validated,
+    and they are known to undercover: a 95% interval contains the true excess less
+    often than 95% of the time. Every record, report and table labels them this way.
+    Treat them as a rough indication of spread, not as calibrated uncertainty.
+
+## What the reports tell you
+
+- **Step 0** prints the resolved design: the exact dates of every window, how many
+  annual cycles each window covers, the folds, the check origins and the derived
+  seeds. Read it before going on; it is what you are committing to.
+- **Step 1** prints a candidate index with each candidate's verdict on the screening
+  criteria S1 to S5. It is **not a ranking**: the package never picks a winner. You
+  read the index and hand one `candidate_id` to step 2. See
+  [Screening and the check](model_selection.md).
+- **Step 2** prints PASS or FAIL against the check criteria C1 to C3. After it the
+  test window is spent: a second check under the same `series_label` is refused. See
+  [Reading the check](diagnostics.md).
+- **Step 4** prints the observed total, the forecast total, the excess and the
+  percent excess for the post-event window and each declared sub-period.
+
+## Choosing the horizon
+
+The horizon H is the most consequential number in the declaration, and the package
+gives it no default.
+
+- **It follows the expected timing of the effect.** A heat wave that kills within
+  days needs a short H; an effect that builds over months needs a long one.
+- **A long horizon risks extrapolation bias.** The counterfactual is a forecast, and
+  forecast error grows with distance. Over a long H, a small error in the model's
+  trend accumulates into a large error in the total excess.
+- **A short horizon loses precision and cannot see late effects.** Fewer post-event
+  observations mean a noisier total, and an effect that builds slowly or arrives
+  late falls outside the window altogether.
+- **The pre-event length bounds it.** Step 2 checks the model by forecasting H steps
+  from several origins inside the test window, so the model is validated at the
+  same distance it is used at. The test window, and the training window behind it,
+  have to be long enough to support that.
+
+Set the fold horizon (`fold_eval_obs`) close to H, so the models are tuned at the
+distance they will be used at. Screening criterion S5 measures this.
 
 ## Your own data
 
-**Loading:** The package does not read paths for you. Load with pandas, then pass the `DataFrame` to `run_single_its`. Paths can be absolute, relative to the script, or from an environment variable—whatever fits your project.
-
-**Columns (defaults):**
-
-| Role        | Default column name |
-|-------------|---------------------|
-| Time index  | `ds`                |
-| Outcome     | `y`                 |
-
-Defaults come from `its2s/params.yaml` under `data:`. To rename without editing that file:
+The data is a pandas DataFrame with one row per observation: a date column and a
+numeric outcome column, on a regular grid (daily, weekly, monthly, quarterly) with
+no gaps and no missing values. Name the columns in `Design`:
 
 ```python
-run_single_its(
-    df,
-    intervention_date="2022-06-01",
-    date_col="my_date",
-    target_col="outcome",
+design = its2s.Design(
+    df, date_col="date", outcome_col="count",
+    event_date="2021-06-26", horizon=3, seed=2021,
+    output_dir="results/", series_label="pnw_heat_2021",
 )
 ```
 
-The date column is parsed as datetime and the series is sorted by time inside the pipeline.
+Covariates enter the models beside the outcome:
 
-## Outputs
+```python
+design = its2s.Design(
+    df, date_col="date", outcome_col="count",
+    event_date="2021-06-26", horizon=3, seed=2021,
+    output_dir="results/", series_label="pnw_heat_2021_cov",
+    covariate_cols=["temperature"],
+)
+```
 
-Pass `output_dir` as a string or `pathlib.Path`; the directory is created if needed (`parents=True`).
+A covariate must be present on every row, including the post-event window, because
+the counterfactual forecast needs it there.
 
-**Files written** (names include `model_name`, e.g. `prophet_xgb`):
+## A starter design
 
-| File | Description |
-|------|-------------|
-| `{model_name}_counterfactual.png` | Counterfactual plot |
-| `{model_name}_excess.csv` | Excess (observed vs counterfactual) table |
-| `{model_name}_metrics.csv` | Train/test error metrics |
-| `{model_name}_ate_summary.csv` | ATE-style summary (when the excess table is non-empty) |
+`Design.starter` builds a first design with one split, one cross-validation design
+and one family, and prints the three calls it made, so you see what you would
+otherwise type:
 
-All paths sit under the single `output_dir` you provide.
+```python
+design = its2s.Design.starter(
+    df, date_col="week", outcome_col="deaths",
+    event_date=event_date, horizon=3, seed=42,
+    output_dir="results/", series_label="quickstart_starter",
+)
+```
 
-## Covariates for fitting and prediction
+The record notes that the starter was used. It is a convenience, not a recommended
+design; change it with the usual methods before declaring.
 
-Covariates are **extra numeric (or otherwise model-supported) columns** in the same `DataFrame` as `ds` and `y`. They are passed through to model `fit`, `predict`, and the moving-block bootstrap so they participate in **both** pre- and post-intervention predictions where the model uses them.
+## Where next
 
-**Two equivalent ways to specify them**
-
-1. **In code** (overrides the default list for that run):
-
-    ```python
-    run_single_its(
-        df,
-        intervention_date="2022-06-01",
-        covariate_cols=["temperature", "humidity", "holiday"],
-    )
-    ```
-
-2. **In YAML** merged with defaults — set `data.covariate_cols` in a file you pass as `config_path`:
-
-    ```yaml
-    data:
-      date_col: "ds"
-      target_col: "y"
-      covariate_cols: ["temperature", "humidity", "holiday"]
-    ```
-
-    ```python
-    run_single_its(
-        df,
-        intervention_date="2022-06-01",
-        config_path=Path("/path/to/my_its_config.yaml"),
-    )
-    ```
-
-**Requirements**
-
-- Every name in `covariate_cols` must exist as a column in `df`.
-- Values should be defined for all rows in the **test + holdout** window (whose lengths are derived from `periods.test_pct` / `periods.holdout_pct` by default, from `periods.test_days` / `periods.holdout_days` when `split_method="days"`, or from `periods.test_obs` / `periods.holdout_obs` when `split_method="observations"`), so prediction and bootstrap over that horizon have the covariate path. Missing handling is model-specific; avoid unexpected NaNs in those windows unless your chosen model tolerates them.
-
-To change any pipeline setting — window lengths, number of bootstrap draws, or model hyperparameters — use `config_path` (a YAML file) or `config_overrides` (a Python dict). Both are layered on top of the package defaults, which live in `its2s/params.yaml`. See [Configuration and models](#configuration-and-models) below.
-
-## Configuration and models
-
-- **`config_path`**: optional YAML merged on top of package defaults (`its2s/params.yaml`).
-- **`config_overrides`**: optional dict merged last (highest priority).
-- **`model_name`**: one of `prophet_xgb`, `neuralprophet`, `arima` (subject to optional dependencies).
+- [Declaring the design](data_prep.md): the windows, splits, folds, seasonality and
+  sub-periods.
+- [Screening and the check](model_selection.md): the criteria, and choosing a
+  candidate.
+- [Output guide](output_guide.md): every file each step writes.
+- [Full workflow notebook](tutorials/step6_full_workflow.ipynb): the five calls in a
+  notebook, with `explore` and the design figure.
