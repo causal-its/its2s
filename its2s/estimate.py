@@ -17,6 +17,7 @@ import warnings
 from collections import Counter
 
 import numpy as np
+from matplotlib.colors import is_color_like
 import pandas as pd
 
 from . import __version__
@@ -40,7 +41,8 @@ from .estimate_tables import (COUNTERFACTUAL_FILE, EXCESS_TABLE_FILE, counterfac
                               excess_table, to_csv_text)
 from .outputs.estimate_plot import (PLOT_FILE, STYLE_COLORS, STYLE_FONTS, STYLE_KEYS,
                                     counterfactual_figure, resolve_style)
-from .records import atomic_directory, is_one_directory_name, record_json, stamped_on
+from .records import (atomic_directory, is_integer, is_one_directory_name, is_real,
+                      record_json, stamped_on)
 
 FULL_WINDOW = "full_window"
 INTERVAL_TYPES = ("prediction", "confidence")
@@ -343,7 +345,7 @@ def _check_interval_type(interval_type):
 
 
 def _is_number(value):
-    return isinstance(value, numbers.Real) and not isinstance(value, bool)
+    return is_real(value)
 
 
 def _check_level(level):
@@ -353,7 +355,7 @@ def _check_level(level):
 
 
 def _check_n_replications(n):
-    if not isinstance(n, numbers.Integral) or isinstance(n, bool) or n < 1:
+    if not is_integer(n) or n < 1:
         raise EstimateError(
             f"n_replications must be a positive integer; got {n!r}. {NOTHING}")
 
@@ -371,7 +373,7 @@ def _resolve_block_length(block_length, fit):
     """(value, rule) for block_length, checked against the residual pool."""
     if block_length == "auto":
         value, rule = AUTO_BLOCK_LENGTH, AUTO_BLOCK_RULE
-    elif (isinstance(block_length, numbers.Integral) and not isinstance(block_length, bool)
+    elif (is_integer(block_length)
           and block_length >= 1):
         value, rule = int(block_length), GIVEN_BLOCK_RULE
     else:
@@ -396,7 +398,7 @@ def _resolve_block_length(block_length, fit):
 
 def _positive(value, integer=False):
     if integer:
-        return (isinstance(value, numbers.Integral) and not isinstance(value, bool)
+        return (is_integer(value)
                 and value > 0)
     return _is_number(value) and value > 0
 
@@ -407,8 +409,9 @@ def _check_style(style):
     if not isinstance(style, dict):
         raise EstimateError(f"style must be None or a dict; got {style!r}. {NOTHING}")
     problems = [f"unknown key {k!r}" for k in style if k not in STYLE_KEYS]
-    for key, names, ok, what in (("colors", STYLE_COLORS, lambda v: isinstance(v, str),
-                                  "a colour string"),
+    for key, names, ok, what in (("colors", STYLE_COLORS,
+                                  lambda v: isinstance(v, str) and is_color_like(v),
+                                  "a colour matplotlib recognises"),
                                  ("fonts", STYLE_FONTS, _positive, "a positive size")):
         if key not in style:
             continue
@@ -429,6 +432,19 @@ def _check_style(style):
         raise EstimateError(
             f"style: {'; '.join(problems)}. Keys: {list(STYLE_KEYS)}; colors: "
             f"{list(STYLE_COLORS)}; fonts: {list(STYLE_FONTS)}. {NOTHING}")
+    return _plain(style)
+
+
+def _plain(value):
+    """value with every numpy scalar replaced by its Python number and every
+    tuple by a list, so the style is recorded exactly as JSON holds it."""
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
 
 
 def _confirmed_model(fit, handoff, data):
@@ -575,7 +591,7 @@ def estimate_excess(fit, data, *, sub_periods=None, interval_type="prediction",
     _check_n_replications(n_replications)
     _warn_on_level(level, n_replications)
     block_value, block_rule = _resolve_block_length(block_length, fit)
-    _check_style(style)
+    style = _check_style(style)
     model, fitted = _confirmed_model(fit, handoff, data)
     label_dir = _label_dir(fit)
     provenance = _provenance(fit, label_dir)

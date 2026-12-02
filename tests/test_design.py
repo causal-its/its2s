@@ -155,6 +155,34 @@ class TestMisuse:
                    horizon=3, seed=42, output_dir="r", series_label="x",
                    covariate_cols="temp")
 
+    @pytest.mark.parametrize("make", [
+        lambda: (c for c in ["temp"]), lambda: pd.Index(["temp"]),
+        lambda: np.array(["temp"]), lambda: ("temp",)], ids=["generator", "index",
+                                                             "array", "tuple"])
+    def test_covariate_cols_in_any_list_like_form(self, make):
+        df = _frame()
+        df["temp"] = 1.0
+        d = Design(df, date_col="week", outcome_col="deaths", event_date=EVENT, horizon=3,
+                   seed=42, output_dir="r", series_label="x", covariate_cols=make())
+        assert d.covariate_cols == ["temp"]
+
+    def test_numpy_integers_are_accepted_where_integers_are(self):
+        # pandas returns numpy integers for counts; they are integers.
+        d = Design(_frame(), date_col="week", outcome_col="deaths", event_date=EVENT,
+                   horizon=np.int64(3), seed=np.int64(42), output_dir="r", series_label="x")
+        d.add_split("sp1", train_obs=np.int64(129), test_obs=np.int64(52))
+        d.add_cv("cv1", n_folds=np.int64(2), fold_eval_obs=np.int64(3))
+        d.add_family("prophet_xgb", n_trials=np.int64(10))
+        d.set_check(n_origins=np.int64(3))
+        assert _findings(d, "error") == []
+        assert type(d.horizon) is int and type(d.seed) is int
+
+    def test_covariate_cols_as_one_string_is_refused(self):
+        with pytest.raises(TypeError, match="single string 'temp'"):
+            Design(_frame(), date_col="week", outcome_col="deaths", event_date=EVENT,
+                   horizon=3, seed=42, output_dir="r", series_label="x",
+                   covariate_cols="temp")
+
     @pytest.mark.parametrize("label", ["v2/heat", "heat/2021", "../escaped", ".", "..",
                                        os.path.abspath("elsewhere"), "a" + os.sep + "b"])
     def test_series_label_must_be_one_directory_name(self, label):
@@ -277,9 +305,70 @@ class TestData:
         d.add_family("prophet_xgb", n_trials=10)
         assert _findings(d, "error") == []
 
+    @pytest.mark.parametrize("zone_data, zone_event", [(True, True), (True, False),
+                                                       (False, True)])
+    def test_timezone_aware_dates_are_a_finding(self, zone_data, zone_event):
+        df = _frame()
+        if zone_data:
+            df["week"] = df["week"].dt.tz_localize("Europe/Paris")
+        event = pd.Timestamp(EVENT).tz_localize("Europe/Paris") if zone_event else EVENT
+        d = _minimal(_design(df, event=event))
+        assert "carry a timezone" in _text(_findings(d, "error", "data"))
+
     def test_irregular_grid(self):
         df = _frame().drop(index=40)
         assert "regularly spaced" in _text(_findings(_minimal(_design(df)), "error"))
+
+    # The outcome as a covariate builds the counterfactual from the observed
+    # post-event outcome, since every family reads covariates in that window.
+
+    def test_the_outcome_as_a_covariate_is_refused(self):
+        d = _minimal(_design(covariates=["deaths"]))
+        assert "also declared as a covariate" in _text(_findings(d, "error", "data"))
+
+    def test_the_date_as_a_covariate_is_refused_by_name(self):
+        msg = _text(_findings(_minimal(_design(covariates=["week"])), "error", "data"))
+        assert "date column 'week' is also declared as a covariate" in msg
+
+    def test_a_repeated_covariate_is_refused(self):
+        df = _frame()
+        df["temp"] = np.arange(len(df), dtype=float) % 7
+        d = _minimal(_design(df, covariates=["temp", "temp"]))
+        assert "['temp'] more than once" in _text(_findings(d, "error", "data"))
+
+    @pytest.mark.parametrize("copy", [lambda y: y, lambda y: 2.0 * y + 1.0])
+    def test_a_copy_of_the_outcome_under_another_name_is_warned(self, copy):
+        df = _frame()
+        df["y_copy"] = copy(df["deaths"])
+        d = _minimal(_design(df, covariates=["y_copy"]))
+        assert "moves exactly with the outcome" in _text(_findings(d, "warning", "data"))
+
+    def test_an_ordinary_covariate_is_not_warned(self):
+        df = _frame()
+        df["temp"] = np.random.default_rng(5).normal(20, 5, len(df))
+        d = _minimal(_design(df, covariates=["temp"]))
+        assert "moves exactly" not in _text(_findings(d, "warning"))
+
+    @pytest.mark.parametrize("value", [np.inf, -np.inf])
+    def test_an_infinite_value_in_a_window_is_refused_like_a_missing_one(self, value):
+        df = _frame()
+        df.loc[[150, 182], "deaths"] = value
+        msg = _text(_findings(_minimal(_design(df)), "error", "data"))
+        assert "sp1 test: 1" in msg and "sp1 post-event: 1" in msg
+        assert "infinite" in msg
+
+    def test_an_outcome_with_no_variation_before_the_event_is_refused(self):
+        df = _frame()
+        df["deaths"] = 50.0
+        msg = _text(_findings(_minimal(_design(df)), "error", "data"))
+        assert "50 on every row before the event" in msg
+        assert "no variation" in msg
+
+    def test_an_outcome_varying_only_after_the_event_is_still_refused(self):
+        df = _frame()
+        df["deaths"] = 0.0
+        df.loc[190, "deaths"] = 3.0
+        assert "no variation" in _text(_findings(_minimal(_design(df)), "error", "data"))
 
 
 class TestNotChecked:
@@ -479,6 +568,38 @@ class TestFamilies:
         d.add_family("arima", n_trials=10, fixed={"max_z": 1})
         assert "no dimension" in _text(_findings(d, "error", "family arima"))
 
+    # A fixed value or bound that is not a finite number in the dimension's
+    # domain is a finding at step 0, never a crash and never a sealed design
+    # whose every fit then fails.
+    @pytest.mark.parametrize("family, kw, words", [
+        ("prophet_xgb", {"fixed": {"xgb__learning_rate": -1}}, "outside the values"),
+        ("prophet_xgb", {"fixed": {"xgb__subsample": 1.7}}, "outside the values"),
+        ("prophet_xgb", {"fixed": {"xgb__gamma": float("inf")}}, "not finite"),
+        ("prophet_xgb", {"fixed": {"xgb__subsample": "abc"}}, "not a number"),
+        ("prophet_xgb", {"bounds": {"xgb__subsample": (0.5, 1.2)}}, "outside the values"),
+        ("prophet_xgb", {"bounds": {"xgb__gamma": (0.1, float("inf"))}}, "not finite"),
+        ("arima", {"fixed": {"max_p": -1}}, "outside the values"),
+        ("arima", {"fixed": {"max_p": True}}, "not a number"),
+        ("arima", {"bounds": {"max_q": ("1", 3)}}, "not a number"),
+    ])
+    def test_impossible_fixed_values_and_bounds_are_findings(self, family, kw, words):
+        d = _minimal(_design())
+        d.remove_family("prophet_xgb")
+        d.add_family(family, n_trials=10, **kw)
+        assert words in _text(_findings(d, "error", f"family {family}"))
+
+    def test_numpy_numbers_are_accepted_and_sealed_as_numbers(self):
+        d = _minimal(_design())
+        d.remove_family("prophet_xgb")
+        d.add_family("arima", n_trials=np.int64(10), fixed={"max_p": np.int64(3)},
+                     bounds={"max_q": (np.int64(1), np.int64(4))})
+        d.add_family("prophet_xgb", n_trials=10, fixed={"xgb__subsample": np.float64(0.8)})
+        assert _findings(d, "error") == []
+        fams = resolve(d)[0]["families"]
+        assert type(fams["arima"]["n_trials"]) is int
+        assert fams["arima"]["space"]["fixed"] == {"max_p": 3}
+        assert type(fams["prophet_xgb"]["space"]["fixed"]["xgb__subsample"]) is float
+
     def test_arima_two_cycles_on_daily(self):
         df = _frame(start="2023-01-01", periods=1300, freq="D")
         d = Design(df, date_col="week", outcome_col="deaths", event_date="2026-06-01",
@@ -547,9 +668,16 @@ class TestCriteria:
         d = _minimal(_design())
         d.set_criteria(S5=(0.75, 1.5))
         assert resolve(d)[0]["criteria"]["S5"]["threshold"] == [0.75, 1.5]
-        for bad in ((2.0, 0.5), (0, 1.0), 1.0):
+        for bad in ((2.0, 0.5), (0, 1.0), 1.0, (0.5, float("inf")), (0.5, float("nan"))):
             d.set_criteria(S5=bad)
             assert "two-sided" in _text(_findings(d, "error", "criteria"))
+
+    def test_numpy_thresholds_are_sealed_as_numbers(self):
+        d = _minimal(_design())
+        d.set_criteria(S3=np.float64(1.8), S5=(np.float64(0.75), np.int64(2)))
+        crit = resolve(d)[0]["criteria"]
+        assert crit["S3"]["threshold"] == 1.8 and type(crit["S3"]["threshold"]) is float
+        assert all(type(v) is float for v in crit["S5"]["threshold"])
 
     def test_threshold_types(self):
         d = _minimal(_design())

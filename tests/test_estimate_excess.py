@@ -171,7 +171,9 @@ BAD_ARGUMENTS = [
     ({"block_length": "14"}, "block_length must be"),
     ({"block_length": FIT_ROWS}, "shorter than the residual pool"),
     ({"style": {"colour": {}}}, "unknown key 'colour'"),
-    ({"style": {"colors": {"observed": 3}}}, "must be a colour string"),
+    ({"style": {"colors": {"observed": 3}}}, "must be a colour matplotlib recognises"),
+    ({"style": {"colors": {"observed": "not-a-colour"}}},
+     "must be a colour matplotlib recognises"),
     ({"style": {"fonts": {"title": -1}}}, "must be a positive size"),
     ({"style": {"figsize": (8,)}}, "figsize must be two positive numbers"),
     ({"style": {"dpi": 1.5}}, "dpi must be a positive integer"),
@@ -720,6 +722,14 @@ class TestOutputs:
         cf = _csv(_est(fit), COUNTERFACTUAL_FILE)
         assert (cf["window"].iloc[:9] == "before_training").all()
         assert cf["window"].iloc[9] == "training"
+
+    def test_numpy_numbers_in_style_are_recorded_as_numbers(self, fitted):
+        # pandas and numpy hand out numpy scalars; the record must still seal.
+        style = {"fonts": {"title": np.int64(12)}, "figsize": (np.float64(8), 4),
+                 "dpi": np.int64(72)}
+        est = _est(fitted, style=style)
+        recorded = est.to_dict()["presentation"]["style"]
+        assert recorded == {"fonts": {"title": 12}, "figsize": [8.0, 4], "dpi": 72}
 
     def test_style_reaches_the_figure_and_is_recorded(self, fitted, monkeypatch):
         drawn = []

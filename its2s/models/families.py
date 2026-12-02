@@ -6,6 +6,8 @@
 # Dependencies: none (stdlib only)
 
 import importlib
+import math
+import numbers
 import warnings
 from dataclasses import dataclass, field
 
@@ -56,6 +58,56 @@ _PROPHET_XGB_SPACE = {
     "xgb__colsample_bytree":            (0.5,   1.0,  "float", "linear"),
     "xgb__gamma":                       (0.001, 5.0,  "float", "log"),
 }
+
+# The values each dimension can take at all, whatever its search range:
+# (low, high, low included, high included); None leaves that side open.
+# A fixed value or bound outside them would seal and then fail every fit.
+# ARIMA's orders may be 0, since the family clips each start order to its
+# maximum.
+_DOMAINS = {
+    **{name: (0, None, True, False) for name in _ARIMA_SPACE},
+    "n_lags": (0, None, True, False),
+    "epochs": (1, None, True, False),
+    "learning_rate": (0, None, False, False),
+    "batch_size": (1, None, True, False),
+    "prophet__changepoint_prior_scale": (0, None, False, False),
+    "prophet__seasonality_prior_scale": (0, None, False, False),
+    "prophet__changepoint_range": (0, 1, False, True),
+    "xgb__n_estimators": (1, None, True, False),
+    "xgb__max_depth": (1, None, True, False),
+    "xgb__learning_rate": (0, 1, False, True),
+    "xgb__min_child_weight": (0, None, True, False),
+    "xgb__subsample": (0, 1, False, True),
+    "xgb__colsample_bytree": (0, 1, False, True),
+    "xgb__gamma": (0, None, True, False),
+}
+
+
+def _domain_text(name):
+    low, high, low_in, high_in = _DOMAINS[name]
+    if high is None:
+        return f"{'at least' if low_in else 'above'} {low}"
+    return (f"{'from' if low_in else 'above'} {low} "
+            f"{'up to and including' if high_in else 'below'} {high}")
+
+
+def _check_number(name, value, what):
+    """A fixed value or bound must be a finite real number; ValueError
+    otherwise, so step 0 lists it rather than crashing."""
+    if not (isinstance(value, numbers.Real) and not isinstance(value, bool)):
+        raise ValueError(f"{name}: {what} {value!r} is not a number.")
+    if not math.isfinite(value):
+        raise ValueError(f"{name}: {what} {value!r} is not finite.")
+
+
+def _check_domain(name, value, what):
+    """...and lie in the values the dimension can take at all."""
+    low, high, low_in, high_in = _DOMAINS[name]
+    if (value < low or (value == low and not low_in)
+            or (high is not None and (value > high or (value == high and not high_in)))):
+        raise ValueError(f"{name}: {what} {value!r} is outside the values it can take "
+                         f"({_domain_text(name)}).")
+
 
 # Dimensions that act only on a seasonal component; they are dropped from the
 # space when no cycle is declared, since they have nothing to act on.
@@ -238,7 +290,7 @@ class ResolvedSpace:
 
 
 def _check_int(name, value, what):
-    if not float(value).is_integer():
+    if not float(value).is_integer():  # finite and real: checked first
         raise ValueError(f"{name} is an integer dimension; {what} {value!r} is not an integer.")
 
 
@@ -272,23 +324,33 @@ def resolve_space(spec, seasonality, fixed=None, bounds=None):
             flags.append(f"{name} dropped: no seasonal cycle declared")
 
     for name, value in fixed.items():
+        _check_number(name, value, "fixed value")
+        _check_domain(name, value, "fixed value")
         if space[name][2] == "int":
             _check_int(name, value, "fixed value")
             value = int(value)
+        else:
+            value = float(value)
         flags.append(f"{name} fixed at {value!r}")
         fixed[name] = value
         del space[name]
 
     for name, (low, high) in bounds.items():
         _, _, dtype, scale = space[name]
+        _check_number(name, low, "low bound")
+        _check_number(name, high, "high bound")
         if low >= high:
             raise ValueError(f"bounds for {name}: low {low!r} must be below high {high!r}.")
         if scale == "log" and low <= 0:
             raise ValueError(f"bounds for {name}: log-scaled, so low must be positive.")
+        _check_domain(name, low, "low bound")
+        _check_domain(name, high, "high bound")
         if dtype == "int":
             _check_int(name, low, "bound")
             _check_int(name, high, "bound")
             low, high = int(low), int(high)
+        else:
+            low, high = float(low), float(high)
         flags.append(f"{name} bounds {spec.search_space[name][:2]} -> {(low, high)}")
         space[name] = (low, high, dtype, scale)
 

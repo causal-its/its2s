@@ -88,6 +88,40 @@ class TestRejectIrregularGrids:
             resolve_frequency(dates)
 
 
+class TestCalendarGridDiagnosis:
+    # Calendar spacings vary in days, so a gap is named by the missing
+    # period, never by an ordinary month that happens to be shorter.
+
+    @pytest.mark.parametrize("alias, missing, word", [
+        ("MS", "2022-05", "month"), ("ME", "2022-05", "month"),
+        ("QS", "2023Q2", "quarter")])
+    def test_a_missing_period_is_named(self, alias, missing, word):
+        dates = pd.date_range("2022-01-01", periods=12, freq=alias)
+        drop = 4 if word == "month" else 5
+        with pytest.raises(ValueError, match=f"no row for the {word} {missing}"):
+            resolve_frequency(dates.delete(drop))
+
+    def test_complete_mid_month_labels_are_not_called_gapped(self):
+        dates = pd.DatetimeIndex([f"2022-{m:02d}-15" for m in range(1, 13)])
+        with pytest.raises(ValueError) as e:
+            resolve_frequency(dates)
+        msg = str(e.value)
+        assert "one row per month with none missing" in msg
+        assert "to_period('M')" in msg
+        assert "gaps" not in msg and "missing outcomes" not in msg
+
+    def test_two_rows_in_one_month_are_named(self):
+        dates = pd.DatetimeIndex(["2022-01-01", "2022-02-01", "2022-02-15",
+                                  "2022-03-01", "2022-04-01"])
+        with pytest.raises(ValueError, match="2022-02-15 falls in the same month"):
+            resolve_frequency(dates)
+
+    def test_a_weekly_gap_counts_the_missing_rows(self):
+        dates = _dates("W-SAT", n=10).delete([4, 5])
+        with pytest.raises(ValueError, match="2 row\\(s\\) are missing"):
+            resolve_frequency(dates)
+
+
 class TestSeriesFrequencyDataclass:
     def test_from_alias(self):
         freq = SeriesFrequency.from_alias("D")

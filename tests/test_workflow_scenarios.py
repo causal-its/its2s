@@ -3,8 +3,8 @@
 #   series, covariates, count data, outliers, a very short series and a large
 #   effect; a planted effect (positive, null, negative) is recovered; ARIMA
 #   carries the seasonal period its declaration implies (m = 52, 12, 4); a
-#   series with missing values is refused at step 0 and a constant series
-#   fails its check, so no model is fit.
+#   series with missing values and a constant series are refused at step 0,
+#   so no model is fit.
 #   Each chain checks the selected candidate at a horizon the check's four
 #   origins allow on that series (the test window holds 4 x H rows), with
 #   C1-C3 loosened to 100 so the test isolates the chain's arithmetic and
@@ -20,6 +20,7 @@
 
 import contextlib
 import io
+import os
 import warnings
 from types import SimpleNamespace
 
@@ -27,7 +28,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from its2s import (Design, DesignError, DesignWarning, EstimateWarning, FitError,
+from its2s import (Design, DesignError, DesignWarning, EstimateWarning,
                    check_selected_model, declare_design, estimate_excess, fit_final_model,
                    screen_models)
 from its2s.fitting import seasonality_of
@@ -277,20 +278,14 @@ class TestRobustness:
         _assert_complete(_chain(tmp_path, df, event, family, H_DAILY, DAILY[family]), H_DAILY)
 
     @pytest.mark.parametrize("family", FAMILIES)
-    def test_constant_series_fails_its_check_and_is_not_fit(self, family, tmp_path):
+    def test_constant_series_is_refused_before_any_fit(self, family, tmp_path):
+        # A series that never varies gives no model and no benchmark anything
+        # to be scored on; step 0 says so plainly instead of letting screening
+        # run and the check fail on a ratio it cannot form.
         df, event, _ = make_constant_series(value=50.0)
-        declared = _declare(tmp_path, df, event, family, H_DAILY, DAILY_SHORT[family])
-        with _quiet():
-            cands = screen_models(declared, data=df)
-            check = check_selected_model(cands, f"{family}/sp1/cv1", data=df, **LOOSE)
-        assert check.verdict == "FAIL"
-        # The fail is the benchmark's, not the model's: a series that never varies
-        # gives the seasonal naive zero error, so C1's ratio cannot be formed.
-        c1 = check.to_dict()["criteria"]["C1"]
-        assert c1["verdict"] == "n/a"
-        assert "the seasonal naive's error is zero" in c1["reason"]
-        with _quiet(), pytest.raises(FitError, match="FAILED"):
-            fit_final_model(check, data=df)
+        with pytest.raises(DesignError, match="50 on every row before the event"):
+            _declare(tmp_path, df, event, family, H_DAILY, DAILY_SHORT[family])
+        assert not os.listdir(tmp_path)
 
     @pytest.mark.parametrize("family", FAMILIES)
     def test_large_intervention_effect(self, family, tmp_path):

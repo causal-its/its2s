@@ -119,21 +119,61 @@ def _infer_alias(idx):
 
 
 def _raise_irregular(idx):
-    """Raise ValueError naming the first irregularly spaced timestamp."""
+    """Raise ValueError naming where the dates leave a regular grid: the first
+    missing period, or the first date off the grid. Calendar frequencies are
+    judged by calendar periods, since their spacing in days varies."""
     diffs = idx[1:] - idx[:-1]
     modal = diffs.value_counts().index[0]
-    position = next(
-        (i for i, d in enumerate(diffs) if d != modal), None,
-    )
-    detail = ""
-    if position is not None:
-        detail = (
-            f" Most spacings are {modal}, but {idx[position + 1]} follows "
-            f"{idx[position]} after {diffs[position]}."
-        )
+    days = modal / pd.Timedelta(days=1)
+    calendar = next((unit for unit, lo, hi in _CALENDAR_SPACINGS if lo <= days <= hi), None)
+    detail = (_calendar_detail(idx, calendar) if calendar is not None
+              else _fixed_detail(idx, diffs, modal))
     raise ValueError(
         "Cannot resolve series frequency: the series is not a complete, "
-        f"regularly spaced grid.{detail} If rows were removed (e.g. by "
-        "dropping missing outcomes), the series has gaps; fill or "
-        "aggregate the series to a regular grid before analysis."
+        f"regularly spaced grid. {detail}"
     )
+
+
+# Spacings in days that mark a calendar frequency: (period, shortest, longest).
+_CALENDAR_SPACINGS = (("M", 28, 31), ("Q", 89, 92), ("Y", 365, 366))
+_PERIOD_WORDS = {"M": "month", "Q": "quarter", "Y": "year"}
+
+
+def _calendar_detail(idx, unit):
+    word = _PERIOD_WORDS[unit]
+    periods = idx.to_period(unit)
+    ordinals = periods.asi8
+    steps = ordinals[1:] - ordinals[:-1]
+    for i, step in enumerate(steps):
+        if step != 1:
+            if step < 1:
+                return (f"{idx[i + 1].date()} falls in the same {word} as "
+                        f"{idx[i].date()}; give one row per {word}.")
+            missing = periods[i] + 1
+            return (f"There is no row for the {word} {missing} (between "
+                    f"{idx[i].date()} and {idx[i + 1].date()}). If rows were "
+                    "removed (e.g. by dropping missing outcomes), fill or "
+                    "aggregate the series to a regular grid before analysis.")
+    # One row in every period, but on dates pandas cannot place on a grid.
+    return (f"There is one row per {word} with none missing, but the dates are "
+            f"not at the start or end of each {word} (the first is "
+            f"{idx[0].date()}), which pandas needs to recognise a {word}ly "
+            f"series. Relabel each row to its {word}'s first day, for example "
+            f"df[date_col] = df[date_col].dt.to_period('{unit}').dt.to_timestamp().")
+
+
+def _fixed_detail(idx, diffs, modal):
+    position = next((i for i, d in enumerate(diffs) if d != modal), None)
+    if position is None:
+        return ""
+    gap = diffs[position]
+    if gap > modal and gap % modal == pd.Timedelta(0):
+        n = int(gap / modal) - 1
+        return (f"Most spacings are {modal}, and {n} row(s) are missing after "
+                f"{idx[position]}: the next date is {idx[position + 1]}. If rows "
+                "were removed (e.g. by dropping missing outcomes), fill or "
+                "aggregate the series to a regular grid before analysis.")
+    return (f"Most spacings are {modal}, but {idx[position + 1]} follows "
+            f"{idx[position]} after {gap}, off that grid. Give every row the "
+            "same spacing.")
+

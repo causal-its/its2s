@@ -36,7 +36,7 @@ from .fitting import (Columns, FitClock, error_line, fit_family, mase_period,
 from .metrics.error_metrics import compute_metrics
 from .models.families import load_family_class
 from .origins import max_seasonal_gap
-from .records import SEAL_ALGORITHM, atomic_directory, record_json, seal_matches
+from .records import SEAL_ALGORITHM, atomic_directory, is_real, record_json, seal_matches
 
 CHECK_CRITERIA = ("C1", "C2", "C3")
 
@@ -91,7 +91,9 @@ def _scores(fit_rows, ahead, predicted, cols, m):
     if mase is None or not np.isfinite(mase):
         mase = None
         reason = (f"its fit rows hold {len(fit_rows)}, not more than m={m}"
-                  if len(fit_rows) <= m else "the seasonal naive's error is zero")
+                  if len(fit_rows) <= m else "the seasonal naive's error is zero: its "
+                  f"fit rows repeat exactly every m={m} rows, so there is no benchmark "
+                  "error to scale by")
     return {
         "forecast": {"dates": [_iso(d) for d in pd.to_datetime(ahead[cols.date])],
                      "actual": actual.tolist(), "predicted": predicted.tolist(),
@@ -264,7 +266,7 @@ def _verify_id(handoff, cid):
 def _override(cid, value):
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if not is_real(value):
         raise TypeError(f"{cid} must be a positive number, or None to deselect it; "
                         f"got {value!r}.")
     if not math.isfinite(value) or value <= 0:

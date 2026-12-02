@@ -10,7 +10,7 @@
 #   fingerprints, stamps and seals the record and writes it with its report
 #   and figure in one atomic move.
 # Usage: from its2s.design import Design, declare_design, render_text
-# Dependencies: pandas, matplotlib
+# Dependencies: numpy, pandas, matplotlib
 
 import math
 import os
@@ -19,6 +19,7 @@ import warnings
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
+import numpy as np
 import pandas as pd
 
 from . import __version__
@@ -28,7 +29,8 @@ from .folds import cycles_seen, layout_folds, longest_cycle
 from .frequency import SeriesFrequency, resolve_frequency
 from .models.families import FAMILIES, arima_period, resolve_space
 from .origins import N_ORIGINS_RANGE, place_origins
-from .records import atomic_directory, is_one_directory_name, record_json, stamped_on
+from .records import (atomic_directory, is_integer, is_one_directory_name, is_real,
+                      record_json, stamped_on)
 from .seasonality import CYCLES, _sampling_interval, make_seasonality
 from .seeds import derive_seed
 from .outputs.design_plot import MAX_PLOTTED_COMBINATIONS, design_figure
@@ -138,6 +140,8 @@ class DesignWarning(UserWarning):
 
 def _jsonable(value):
     """A typed argument in a form JSON holds, kept as close to verbatim as can be."""
+    if isinstance(value, np.generic):
+        value = value.item()
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     if isinstance(value, (pd.Timestamp,)) or hasattr(value, "isoformat"):
@@ -158,7 +162,7 @@ def _check_id(kind, value):
 
 
 def _is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return is_real(value)
 
 
 def _fmt_threshold(op, threshold):
@@ -223,15 +227,25 @@ class Design:
                 "series_label must be usable as one directory name (no path separator, "
                 f"not '.' or '..'), so the analysis is written directly under "
                 f"output_dir; got {series_label!r}.")
-        if covariate_cols is not None and (
-                isinstance(covariate_cols, str)
-                or not all(isinstance(c, str) for c in covariate_cols)):
-            raise TypeError("covariate_cols must be None or a list of column names.")
-        if not isinstance(horizon, int) or isinstance(horizon, bool):
+        # Materialised once: a generator would be consumed by the check below,
+        # and a pandas Index or numpy array has no single truth value.
+        if covariate_cols is not None:
+            if isinstance(covariate_cols, (str, bytes)):
+                raise TypeError("covariate_cols must be None or a list of column names; "
+                                f"got the single string {covariate_cols!r}.")
+            try:
+                covariate_cols = list(covariate_cols)
+            except TypeError:
+                raise TypeError("covariate_cols must be None or a list of column names; "
+                                f"got {covariate_cols!r}.") from None
+            if not all(isinstance(c, str) for c in covariate_cols):
+                raise TypeError("covariate_cols must be None or a list of column names.")
+            covariate_cols = [str(c) for c in covariate_cols]
+        if not is_integer(horizon):
             raise TypeError(f"horizon must be an integer; got {horizon!r}.")
         if horizon < 1:
             raise ValueError(f"horizon must be at least 1; got {horizon}.")
-        if not isinstance(seed, int) or isinstance(seed, bool):
+        if not is_integer(seed):
             raise TypeError(f"seed must be an integer; got {seed!r}.")
         if not isinstance(output_dir, (str, os.PathLike)):
             raise TypeError(f"output_dir must be a path; got {output_dir!r}.")
@@ -243,10 +257,10 @@ class Design:
         self.data = data.copy(deep=True)
         self.date_col = date_col
         self.outcome_col = outcome_col
-        self.covariate_cols = list(covariate_cols or [])
+        self.covariate_cols = [] if covariate_cols is None else covariate_cols
         self.event_date = event
-        self.horizon = horizon
-        self.seed = seed
+        self.horizon = int(horizon)
+        self.seed = int(seed)
         self.output_dir = os.fspath(output_dir)
         self.series_label = series_label
 
@@ -365,11 +379,11 @@ class Design:
             raise ValueError(f"A cv design {cv_id!r} is already declared; remove it "
                              "first to replace it.")
         for name, value in (("n_folds", n_folds), ("fold_eval_obs", fold_eval_obs)):
-            if not isinstance(value, int) or isinstance(value, bool):
+            if not is_integer(value):
                 raise TypeError(f"{name} must be an integer; got {value!r}.")
             if value < 1:
                 raise ValueError(f"{name} must be at least 1; got {value}.")
-        self._cvs[cv_id] = {"n_folds": n_folds, "fold_eval_obs": fold_eval_obs}
+        self._cvs[cv_id] = {"n_folds": int(n_folds), "fold_eval_obs": int(fold_eval_obs)}
         return self
 
     def remove_cv(self, cv_id):
@@ -387,7 +401,7 @@ class Design:
         if name in self._families:
             raise ValueError(f"Family {name!r} is already declared; remove it first "
                              "to replace it.")
-        if not isinstance(n_trials, int) or isinstance(n_trials, bool):
+        if not is_integer(n_trials):
             raise TypeError(f"n_trials must be an integer; got {n_trials!r}.")
         for arg, value in (("fixed", fixed), ("bounds", bounds)):
             if value is not None and not isinstance(value, dict):
@@ -397,7 +411,7 @@ class Design:
                 if not isinstance(pair, (tuple, list)) or len(pair) != 2:
                     raise TypeError(f"bounds[{dim!r}] must be a (low, high) pair; "
                                     f"got {pair!r}.")
-        self._families[name] = {"n_trials": n_trials, "fixed": dict(fixed or {}),
+        self._families[name] = {"n_trials": int(n_trials), "fixed": dict(fixed or {}),
                                 "bounds": {k: tuple(v) for k, v in (bounds or {}).items()}}
         return self
 
@@ -428,7 +442,7 @@ class Design:
         if n_origins is not None and origin_dates is not None:
             raise TypeError("Give n_origins or origin_dates, not both.")
         if n_origins is not None:
-            if not isinstance(n_origins, int) or isinstance(n_origins, bool):
+            if not is_integer(n_origins):
                 raise TypeError(f"n_origins must be an integer; got {n_origins!r}.")
             lo, hi = N_ORIGINS_RANGE
             if not lo <= n_origins <= hi:
@@ -437,7 +451,8 @@ class Design:
             if isinstance(origin_dates, str):
                 raise TypeError("origin_dates must be a list of dates.")
             origin_dates = list(origin_dates)
-        self._check = {"n_origins": n_origins, "origin_dates": origin_dates}
+        self._check = {"n_origins": None if n_origins is None else int(n_origins),
+                       "origin_dates": origin_dates}
         return self
 
     # -- 5.10 sub-periods ---------------------------------------------------
@@ -529,23 +544,67 @@ def _resolve_criteria(settings):
                 entry["selected"] = True
             elif c.op == "band":
                 ok = (isinstance(value, (tuple, list)) and len(value) == 2
-                      and all(_is_number(v) for v in value)
+                      and all(_is_number(v) and math.isfinite(v) for v in value)
                       and 0 < value[0] < value[1])
                 if ok:
-                    entry.update(selected=True, threshold=[value[0], value[1]],
+                    entry.update(selected=True, threshold=[float(value[0]), float(value[1])],
                                  threshold_defaulted=False)
                 else:
                     findings.append(Finding("error", "criteria", f"{cid}={value!r}: {cid} "
                                             "is two-sided and takes a pair (lo, hi) "
-                                            "with 0 < lo < hi, True or None."))
+                                            "of finite numbers with 0 < lo < hi, True "
+                                            "or None."))
             elif _is_number(value) and math.isfinite(value) and value > 0:
-                entry.update(selected=True, threshold=value, threshold_defaulted=False)
+                entry.update(selected=True, threshold=float(value), threshold_defaulted=False)
             else:
                 findings.append(Finding("error", "criteria", f"{cid}={value!r}: a "
                                         "threshold must be a positive number; True "
                                         "selects the default, None deselects."))
         out[cid] = entry
     return out, findings
+
+
+def _check_covariate_names(design, findings):
+    """The outcome and the date cannot be covariates, and no name may repeat.
+    Every family reads covariates in the forecast window, so the outcome as
+    a covariate builds the counterfactual from the observed outcome itself."""
+    covs = design.covariate_cols
+    if design.outcome_col in covs:
+        findings.append(Finding("error", "data", f"The outcome {design.outcome_col!r} is "
+                                "also declared as a covariate. The models read covariates "
+                                "in the post-event window, so the counterfactual would be "
+                                "built from the observed outcome; remove it from "
+                                "covariate_cols."))
+    if design.date_col in covs:
+        findings.append(Finding("error", "data", f"The date column {design.date_col!r} is "
+                                "also declared as a covariate; remove it from "
+                                "covariate_cols."))
+    repeated = sorted({c for c in covs if covs.count(c) > 1})
+    if repeated:
+        findings.append(Finding("error", "data", f"covariate_cols names {repeated} more "
+                                "than once; name each covariate once."))
+
+
+def _warn_on_outcome_copies(design, findings):
+    """A covariate that moves exactly with the outcome leaks it as surely as
+    the outcome itself would, under any name; no name rule can catch it."""
+    df = design.data
+    y = pd.to_numeric(df[design.outcome_col], errors="coerce")
+    for c in dict.fromkeys(design.covariate_cols):
+        if c in (design.outcome_col, design.date_col) or c not in df.columns:
+            continue
+        if not pd.api.types.is_numeric_dtype(df[c]):
+            continue
+        both = pd.concat([y, df[c]], axis=1).replace([np.inf, -np.inf], np.nan).dropna()
+        if len(both) < 3 or both.iloc[:, 0].nunique() < 2 or both.iloc[:, 1].nunique() < 2:
+            continue
+        r = np.corrcoef(both.iloc[:, 0], both.iloc[:, 1])[0, 1]
+        if abs(r) > 0.9999:
+            findings.append(Finding("warning", "data", f"Covariate {c!r} moves exactly with "
+                                    f"the outcome {design.outcome_col!r} (correlation "
+                                    f"{r:.5f}). If it is a copy or a rescaling of the "
+                                    "outcome, the counterfactual reads the observed "
+                                    "post-event outcome through it; remove it."))
 
 
 def _resolve_data(design, findings):
@@ -557,15 +616,29 @@ def _resolve_data(design, findings):
         findings.append(Finding("error", "data", f"Column(s) {missing} are not in the "
                                 f"data; it has {list(df.columns)}."))
         return None, None
+    _check_covariate_names(design, findings)
     for c in [design.outcome_col, *design.covariate_cols]:
         if not pd.api.types.is_numeric_dtype(df[c]):
             findings.append(Finding("error", "data", f"Column {c!r} is not numeric "
                                     f"(dtype {df[c].dtype})."))
+    _warn_on_outcome_copies(design, findings)
     try:
         dates = pd.DatetimeIndex(pd.to_datetime(df[design.date_col]))
     except (TypeError, ValueError) as e:
         findings.append(Finding("error", "data", f"Column {design.date_col!r} does not "
                                 f"parse as dates: {e}"))
+        return None, None
+    # Every window, seal and record holds plain local dates, so a timezone is
+    # refused here rather than dropped silently or failing at the seal.
+    zoned = [f"the column {design.date_col!r} ({dates.tz})" if dates.tz is not None else None,
+             f"event_date ({design.event_date.tz})" if design.event_date.tz is not None
+             else None]
+    zoned = [z for z in zoned if z]
+    if zoned:
+        findings.append(Finding("error", "data", f"Dates carry a timezone: "
+                                f"{' and '.join(zoned)}. Give plain local dates, for "
+                                f"example df[{design.date_col!r}].dt.tz_localize(None) "
+                                "and a date string for event_date."))
         return None, None
     try:
         freq = resolve_frequency(dates)
@@ -577,6 +650,14 @@ def _resolve_data(design, findings):
     findings.extend(Finding(i.level, "data", i.message) for i in issues)
     if e is None:
         return dates, None
+    pre = pd.to_numeric(df[design.outcome_col].iloc[:e], errors="coerce")
+    pre = pre[np.isfinite(pre)]
+    if len(pre) and pre.nunique() == 1:
+        findings.append(Finding("error", "data", f"The outcome {design.outcome_col!r} is "
+                                f"{pre.iloc[0]:g} on every row before the event: the series "
+                                "carries no variation to forecast from, so no model or "
+                                "benchmark can be scored on it. Check that the right "
+                                "column and rows were read."))
     if len(dates) - e < design.horizon:
         findings.append(Finding("error", "data", f"The series holds {len(dates) - e} "
                                 f"rows from the event, fewer than H={design.horizon}; "
@@ -681,16 +762,19 @@ def _check_complete(design, dates, splits, findings):
             for name, w in (("training", split.train), ("test", split.test),
                             ("post-event", split.post_event)):
                 block = values.loc[(dates >= w.start) & (dates < w.end), col]
-                missing = block.index[block.isna()]
+                bad = block.isna()
+                if pd.api.types.is_numeric_dtype(block):
+                    bad |= ~np.isfinite(block.astype(float).fillna(0.0))
+                missing = block.index[bad]
                 if len(missing):
                     first = ", ".join(_iso(d) for d in missing[:3])
                     more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
                     gaps.append(f"{sid} {name}: {len(missing)} ({first}{more})")
         if gaps:
             findings.append(Finding("error", "data", (
-                f"Column {col!r} has missing values inside declared windows: "
-                + "; ".join(gaps) + ". Fill or impute them before declaring, and "
-                "say how in the analysis.")))
+                f"Column {col!r} has missing values inside declared windows "
+                "(missing, or infinite): " + "; ".join(gaps) + ". Fill or impute them "
+                "before declaring, and say how in the analysis.")))
 
 
 def _resolve_combinations(design, splits, seasonality, criteria, findings):
@@ -1077,7 +1161,9 @@ def render_text(resolved):
     add(f"  starter      {'used' if r['starter_used'] else 'not used'}")
     x = r["exploration"]
     if x is None:
-        add("  explore      not run")
+        # Attaching an exploration is opt-in, so the package cannot know
+        # whether explore was run; it says only what it knows.
+        add("  explore      none attached (see set_exploration)")
     else:
         rows = "" if x["rows_read"] is None else f", {x['rows_read']} rows read"
         add(f"  explore      boundary {x['boundary']}{rows}")

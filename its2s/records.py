@@ -11,6 +11,7 @@
 import copy
 import hashlib
 import json
+import numbers
 import os
 import shutil
 import uuid
@@ -195,6 +196,17 @@ def make_read_only(directory):
     for root, _dirs, files in os.walk(directory):
         for name in files:
             os.chmod(os.path.join(root, name), 0o444)
+
+
+def is_integer(value):
+    """True for any integer a caller is likely to pass -- a Python int or a
+    numpy integer, which pandas returns for counts -- but not a bool."""
+    return isinstance(value, numbers.Integral) and not isinstance(value, bool)
+
+
+def is_real(value):
+    """True for any real number, numpy scalars included, but not a bool."""
+    return isinstance(value, numbers.Real) and not isinstance(value, bool)
 
 
 def is_one_directory_name(value):

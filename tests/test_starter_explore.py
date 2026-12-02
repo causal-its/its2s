@@ -270,6 +270,16 @@ class TestExplorationInTheDesign:
                            "transform": "sqrt", "cycles": ["annual"],
                            "fingerprint": json.loads(json.dumps(x.fingerprint))}
 
+    def test_without_set_exploration_the_report_claims_only_what_it_knows(self,
+                                                                          tmp_path):
+        # explore may well have been run; the package only knows none was attached.
+        d = _contract_example(_design(tmp=str(tmp_path)))
+        _seal(d)
+        report = (tmp_path / "euromomo_heat2026" / RECORD_DIR
+                  / "00-design_report.txt").read_text()
+        assert "explore      none attached (see set_exploration)" in report
+        assert "not run" not in report
+
     def test_split_ending_before_the_boundary_warns(self):
         # Both splits' training windows end before 2025-12-01, so a look up to
         # that date read rows of both test windows: a warning each, no error.

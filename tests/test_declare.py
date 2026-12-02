@@ -617,7 +617,7 @@ def test_declare_imports_no_heavy_library(tmp_path):
         "import sys, warnings, numpy as np, pandas as pd\n"
         "from its2s.design import Design, declare_design\n"
         "df = pd.DataFrame({'week': pd.date_range('2023-01-02', periods=201, "
-        "freq='W-MON'), 'deaths': np.ones(201)})\n"
+        "freq='W-MON'), 'deaths': 100.0 + np.arange(201) % 7})\n"
         "d = Design(df, date_col='week', outcome_col='deaths', "
         "event_date='2026-06-22', horizon=3, seed=42, "
         f"output_dir={str(tmp_path)!r}, series_label='x')\n"
