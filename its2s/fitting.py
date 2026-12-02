@@ -10,6 +10,8 @@
 # Usage: from its2s.fitting import FitClock, fit_family, predict_family, rows_in
 # Dependencies: numpy, pandas
 
+import os
+import traceback
 import warnings
 from datetime import datetime, timezone
 
@@ -93,6 +95,17 @@ def error_line(e):
     return f"{type(e).__name__}: {e}"
 
 
+def portable_traceback(e):
+    """The chain of calls that raised e, one line per frame as file name and
+    function, ending with the error line. No directory and no line number:
+    the record must not carry the user's home path, and the same failure
+    must read the same from another checkout, or after a line moves, so a
+    rerun can compare it."""
+    frames = [f"  {os.path.basename(f.filename)}, in {f.name}"
+              for f in traceback.extract_tb(e.__traceback__)]
+    return "\n".join(["Traceback (most recent call last):", *frames, error_line(e)])
+
+
 def selected_structure(family, fit_result):
     """What the fit selected, where the family selects anything itself.
 
@@ -140,6 +153,16 @@ def seasonality_of(handoff):
             f"This package derives the seasonal periods {dict(seasonality.periods)} "
             f"where the design sealed {dict(s['periods'])}.")
     return seasonality
+
+
+def mase_not_computable(n_history, m, what):
+    """Why MASE could not be formed, in one sentence; shared by steps 1 and 2
+    so the two cannot drift apart. what names the history, e.g. "fold 2's
+    training portion"."""
+    if n_history <= m:
+        return f"{what} holds {n_history} rows, not more than m={m}"
+    return (f"the seasonal naive's error is zero: {what} repeats exactly every "
+            f"m={m} rows, so there is no benchmark error to scale by")
 
 
 def mase_period(seasonality):

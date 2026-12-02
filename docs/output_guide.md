@@ -65,7 +65,8 @@ returns the record as plain JSON values.
 - `01-candidates.json`: for every candidate, its best setting, every fold's RMSE and
   MASE, the in-sample error, the search spread across trials, the default
   configuration's score, every criterion's value, threshold and verdict, and, for a
-  candidate that failed to fit, its error. Also the multiplicity: the number of
+  candidate that failed to fit, its error and a traceback naming files and functions
+  only, without folders or line numbers. Also the multiplicity: the number of
   candidates and of fits.
 - `01-candidates_report.txt`: the candidate index and one table per combination.
 
@@ -97,8 +98,8 @@ result90 = its2s.estimate_excess(fit, data=df, level=0.90, run_label="level90")
 ```
 
 - `04-estimate.json`: the settings of the run, every per-step and per-period value
-  with its interval, the bootstrap's resolved settings and any failed replications,
-  the caveats, and the provenance: the hash and path of the design, candidates, check
+  with its interval, the declared sub-periods this run left out, the bootstrap's
+  resolved settings and any failed replications, the caveats, and the provenance: the hash and path of the design, candidates, check
   and fit records.
 - `04-estimate_report.txt`: the excess by period, the bootstrap settings, the caveats
   and the provenance.

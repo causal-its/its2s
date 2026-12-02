@@ -98,6 +98,17 @@ class TestResolveSpace:
             resolve_space(get_family("prophet_xgb"), weekly_daily,
                           bounds={"xgb__learning_rate": (0.0, 0.3)})
 
+    def test_xgb_dimensions_vanish_with_no_cycle_and_no_covariate(self):
+        # prophet_xgb fits Prophet alone then; its XGBoost dimensions reach no model.
+        rs = resolve_space(get_family("prophet_xgb"), declared("D"), covariates=False)
+        assert not any(k.startswith("xgb__") for k in rs.sample)
+        assert any("XGBoost stage is not fitted" in f for f in rs.flags)
+        kept = resolve_space(get_family("prophet_xgb"), declared("D"), covariates=True)
+        assert any(k.startswith("xgb__") for k in kept.sample)
+        with pytest.raises(ValueError, match="XGBoost stage"):
+            resolve_space(get_family("prophet_xgb"), declared("D"), covariates=False,
+                          fixed={"xgb__max_depth": 6})
+
     def test_seasonal_only_dimensions_vanish_without_a_cycle(self):
         rs = resolve_space(get_family("arima"), declared("D"))
         assert not {"max_P", "max_D", "max_Q"} & set(rs.sample)

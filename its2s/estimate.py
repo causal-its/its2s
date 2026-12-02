@@ -612,6 +612,10 @@ def estimate_excess(fit, data, *, sub_periods=None, interval_type="prediction",
         "candidate_id": handoff["candidate"]["id"],
         "family": family,
         **body,
+        # Choosing which periods to report is a choice made after the fit;
+        # the ones left out are named, so a circulated report shows them.
+        "periods_not_reported": [n for n in handoff["sub_periods"]
+                                 if n != FULL_WINDOW and n not in periods],
         "caveats": caveats(interval_type, family),
         "presentation": {"style": style, "resolved": resolve_style(style)},
         "stamps": fit.to_dict()["stamps"],

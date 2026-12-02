@@ -588,6 +588,16 @@ class TestFamilies:
         d.add_family(family, n_trials=10, **kw)
         assert words in _text(_findings(d, "error", f"family {family}"))
 
+    def test_a_search_with_nothing_left_to_search_is_refused(self):
+        d = _minimal(_design())
+        d.remove_family("prophet_xgb")
+        every = {k: 1 for k in ("max_p", "max_d", "max_q", "max_P", "max_D", "max_Q")}
+        d.add_family("arima", n_trials=3, fixed=every)
+        assert "no dimension to search" in _text(_findings(d, "error", "family arima"))
+        d.remove_family("arima")
+        d.add_family("arima", n_trials=0, fixed=every)
+        assert _findings(d, "error", "family arima") == []
+
     def test_numpy_numbers_are_accepted_and_sealed_as_numbers(self):
         d = _minimal(_design())
         d.remove_family("prophet_xgb")

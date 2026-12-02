@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from .records import SealedRecord, seal_record
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 RECORD_DIR = "04_estimate"
 RECORD_FILE = "04-estimate.json"
 REPORT_FILE = "04-estimate_report.txt"
@@ -78,6 +78,7 @@ class EstimateRecord(SealedRecord):
     bootstrap: object
     per_step: object
     periods: object
+    periods_not_reported: object
     percent_null: object
     caveats: object
     presentation: object

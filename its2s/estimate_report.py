@@ -83,6 +83,9 @@ def _periods(r, add):
     for p in periods:
         if p["excess_pct_null"] is not None:
             add(f"  {p['name']}: {PERCENT_NULL[p['excess_pct_null']]}")
+    left_out = r.get("periods_not_reported") or []
+    if left_out:
+        add(f"  Declared at step 0, not reported in this run: {', '.join(left_out)}.")
     add("  Totals and percent excess are formed within each bootstrap path, then")
     add("  summarised across paths. The flag marks a point estimate outside its own")
     add("  interval; median path - point shows how far the paths sit from it.")

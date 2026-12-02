@@ -7,6 +7,7 @@
 # Dependencies: pytest, numpy, pandas, pmdarima
 
 import copy
+import os
 import warnings
 
 import numpy as np
@@ -282,6 +283,26 @@ class TestFailures:
         assert entry["failure"]["stage"] == "whole_window"
         assert "injected fit failure" in entry["failure"]["traceback"]
 
+    @pytest.mark.parametrize("n_trials", [0, 2])
+    def test_a_search_failure_carries_its_traceback(self, tmp_path, use_family, n_trials):
+        # The report promises every failed candidate's traceback; the commonest
+        # failure, every setting failing, used to record none.
+        use_family(_fake_family(fail=lambda kind, df, p: kind == "fit"))
+        h = _declared(tmp_path, families=(("prophet_xgb", n_trials),))
+        failure = screen(h, _frame())["candidates"]["prophet_xgb/sp1/cv1"]["failure"]
+        assert failure["stage"] == "search"
+        assert failure["traceback"].endswith("RuntimeError: injected fit failure")
+
+    def test_a_traceback_names_no_directory_and_no_line(self, tmp_path, use_family):
+        # The record must not carry the user's home path, and the same failure
+        # must read the same from another checkout, so a rerun can compare it.
+        use_family(_fake_family(fail=lambda kind, df, p: kind == "fit" and len(df) == 129))
+        h = _declared(tmp_path, families=(("prophet_xgb", 2),))
+        tb = screen(h, _frame())["candidates"]["prophet_xgb/sp1/cv1"]["failure"]["traceback"]
+        assert "screening.py, in " in tb
+        assert os.sep not in tb.replace("injected fit failure", "")
+        assert "line " not in tb
+
 
 # ---------------------------------------------------------------------------
 # Criteria
@@ -306,6 +327,19 @@ class TestCriteria:
         assert s1["value"] is None and s1["verdict"] == "n/a"
         assert "51 rows, not more than m=52" in s1["reason"]
         assert entry["passed"]["n_applicable"] == 2   # S3 and S4 remain
+
+    def test_s1_names_a_zero_benchmark_error_not_a_short_fold(self, tmp_path,
+                                                              use_family):
+        # A history that repeats exactly every 52 weeks gives the seasonal
+        # naive zero error; the folds are long enough, and the reason must say so.
+        use_family(_fake_family())
+        df = _frame()
+        df["deaths"] = 100.0 + (np.arange(len(df)) % 52)
+        h = _declared(tmp_path, families=(("prophet_xgb", 2),), df=df)
+        s1 = screen(h, df)["candidates"]["prophet_xgb/sp1/cv1"]["criteria"]["S1"]
+        assert s1["value"] is None
+        assert "the seasonal naive's error is zero" in s1["reason"]
+        assert "not more than m" not in s1["reason"]
 
     def test_a_deselected_criterion_keeps_its_value(self, tmp_path, use_family):
         use_family(_fake_family())

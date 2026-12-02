@@ -30,7 +30,8 @@ from .design import _verdict
 from .design_record import RECORD_DIR as DESIGN_DIR
 from .design_record import RECORD_FILE as DESIGN_FILE
 from .design_record import _iso
-from .fitting import (Columns, FitClock, error_line, fit_family, mase_period,
+from .fitting import (Columns, FitClock, error_line, fit_family, mase_not_computable,
+                      mase_period,
                       predict_family, refuse_withheld, rows_in, seasonality_of,
                       selected_structure, span_of, utc_now, verify_data)
 from .metrics.error_metrics import compute_metrics
@@ -90,10 +91,7 @@ def _scores(fit_rows, ahead, predicted, cols, m):
     mase, reason = metrics.mase, None
     if mase is None or not np.isfinite(mase):
         mase = None
-        reason = (f"its fit rows hold {len(fit_rows)}, not more than m={m}"
-                  if len(fit_rows) <= m else "the seasonal naive's error is zero: its "
-                  f"fit rows repeat exactly every m={m} rows, so there is no benchmark "
-                  "error to scale by")
+        reason = mase_not_computable(len(fit_rows), m, "its fit window")
     return {
         "forecast": {"dates": [_iso(d) for d in pd.to_datetime(ahead[cols.date])],
                      "actual": actual.tolist(), "predicted": predicted.tolist(),

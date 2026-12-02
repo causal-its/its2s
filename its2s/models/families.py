@@ -294,13 +294,16 @@ def _check_int(name, value, what):
         raise ValueError(f"{name} is an integer dimension; {what} {value!r} is not an integer.")
 
 
-def resolve_space(spec, seasonality, fixed=None, bounds=None):
+def resolve_space(spec, seasonality, fixed=None, bounds=None, covariates=True):
     """Apply fixed= and bounds= to spec's search space.
 
     Raises on a name the family does not have, a name in both fixed and
     bounds, low >= high, a non-positive bound on a log-scaled dimension, or a
     non-integer value on an integer dimension. Wider-than-shipped bounds are
-    allowed. Seasonal-only dimensions vanish when no cycle is declared.
+    allowed. Seasonal-only dimensions vanish when no cycle is declared, and
+    prophet_xgb's XGBoost dimensions vanish when there is neither a cycle nor
+    a covariate (covariates=False), since its XGBoost stage then has no
+    feature and is not fitted.
     """
     fixed, bounds = dict(fixed or {}), dict(bounds or {})
     space = dict(spec.search_space)
@@ -322,6 +325,15 @@ def resolve_space(spec, seasonality, fixed=None, bounds=None):
                     "declared.")
             del space[name]
             flags.append(f"{name} dropped: no seasonal cycle declared")
+        if spec.name == "prophet_xgb" and not covariates:
+            for name in sorted(n for n in space if n.startswith("xgb__")):
+                if name in fixed or name in bounds:
+                    raise ValueError(
+                        f"{name} acts only on the XGBoost stage, which is not fitted "
+                        "with no cycle and no covariate declared.")
+                del space[name]
+                flags.append(f"{name} dropped: no cycle and no covariate, so the "
+                             "XGBoost stage is not fitted")
 
     for name, value in fixed.items():
         _check_number(name, value, "fixed value")

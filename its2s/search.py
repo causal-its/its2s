@@ -16,9 +16,13 @@ def sample_settings(search_space: dict, n_trials: int, seed: int) -> list[dict]:
 
     Each parameter is scaled from the unit hypercube to its declared range.
     Log-scale parameters are sampled log-uniformly (uniform in log space).
-    Integer parameters are rounded and clamped to [low, high].
+    Integer parameters are rounded and clamped to [low, high]. Dimensions
+    are taken in sorted order, whatever order the dict holds them in.
     """
-    keys = list(search_space.keys())
+    # Sorted, so the draw depends on the space's content and not on the order
+    # its keys happen to be stored in: a record re-serialised with sorted keys
+    # keeps its seal, and must keep its candidates too.
+    keys = sorted(search_space)
     sampler = qmc.LatinHypercube(d=len(keys), seed=seed)
     unit_samples = sampler.random(n=n_trials)  # shape (n_trials, n_params)
 

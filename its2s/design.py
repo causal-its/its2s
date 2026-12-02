@@ -881,9 +881,16 @@ def _resolve_families(design, seasonality, combos, findings):
         if seasonality is None:
             continue
         try:
-            space = resolve_space(spec, seasonality, f["fixed"], f["bounds"])
+            space = resolve_space(spec, seasonality, f["fixed"], f["bounds"],
+                                  covariates=bool(design.covariate_cols))
         except ValueError as e:
             findings.append(Finding("error", title, str(e)))
+            continue
+        if f["n_trials"] >= 2 and not space.sample:
+            findings.append(Finding("error", title, (
+                f"n_trials={f['n_trials']}, but fixed= leaves no dimension to search: "
+                "every trial would be the same setting, fit and counted again. Give "
+                "n_trials=0 to fit the fixed setting once.")))
             continue
         entry = {"n_trials": f["n_trials"], "space": space, "m": None}
         if name == "arima":

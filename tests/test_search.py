@@ -51,6 +51,15 @@ class TestSampleSettings:
         for a, b in zip(t1, t2):
             assert a == b
 
+    def test_key_order_does_not_change_the_draw(self):
+        # The seal ignores key order, so the draw must too: a record whose
+        # space was re-serialised with sorted keys keeps its seal and must
+        # screen to the same candidates.
+        space = FAMILIES["prophet_xgb"].search_space
+        reordered = dict(reversed(list(space.items())))
+        assert list(reordered) != list(space)
+        assert sample_settings(space, 10, seed=7) == sample_settings(reordered, 10, seed=7)
+
     def test_different_seeds_differ(self):
         space = FAMILIES["arima"].search_space
         t1 = sample_settings(space, 10, seed=1)

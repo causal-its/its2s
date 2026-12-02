@@ -18,7 +18,6 @@
 import logging
 import os
 import time
-import traceback
 import warnings
 from collections import Counter
 from datetime import datetime
@@ -32,7 +31,8 @@ from .candidates_record import (RECORD_DIR, REPORT_FILE, CandidatesRecord,
 from .design import _count, _verdict
 from .design_record import SCHEMA_VERSION as DESIGN_SCHEMA_VERSION
 from .design_record import DesignRecord
-from .fitting import (Columns, FitClock, error_line, fit_family, mase_period,
+from .fitting import (Columns, FitClock, error_line, fit_family, mase_not_computable,
+                      mase_period, portable_traceback,
                       predict_family, refuse_withheld, rows_in, seasonality_of,
                       selected_structure, utc_now, verify_data)
 from .metrics.error_metrics import compute_metrics
@@ -87,8 +87,8 @@ def _settings(spec, cand):
     return default, [(flat, complete(flat)) for flat in drawn]
 
 
-def _non_default_space(spec, cand, seasonality):
-    shipped = resolve_space(spec, seasonality)
+def _non_default_space(spec, cand, seasonality, covariates):
+    shipped = resolve_space(spec, seasonality, covariates=covariates)
     sample = {k: list(v) for k, v in cand["space"]["sample"].items()}
     return bool(cand["space"]["fixed"]) or sample != {
         k: list(v) for k, v in shipped.sample.items()}
@@ -124,7 +124,8 @@ def _score(family, params, seasonality, folds, cols, m, clock, counter):
             fit = fit_family(model, train, cols, clock, counter)
             predicted = predict_family(model, evaluate, cols, counter)
         except Exception as e:
-            return {"status": "failed", "fold": fold["k"], "error": error_line(e)}
+            return {"status": "failed", "fold": fold["k"], "error": error_line(e),
+                    "traceback": portable_traceback(e)}
         per_fold.append(_fold_scores(fold, train, evaluate, predicted, cols, m))
         structure.append(selected_structure(family, fit))
     return {"status": "ok", "folds": per_fold, "structure": structure,
@@ -144,10 +145,10 @@ def _mean_mase(per_fold):
 def _criterion_values(per_fold, mean_rmse, insample_rmse, combo, m):
     """(value, reason when not computable) for S1-S5."""
     out = {}
-    short = [f for f in per_fold if f["mase"] is None]
-    out["S1"] = ((None, f"fold {short[0]['k']}'s training portion holds "
-                        f"{short[0]['n_train']} rows, not more than m={m}")
-                 if short else (_mean_mase(per_fold), None))
+    na = [f for f in per_fold if f["mase"] is None]
+    out["S1"] = ((None, mase_not_computable(na[0]["n_train"], m,
+                                            f"fold {na[0]['k']}'s training portion"))
+                 if na else (_mean_mase(per_fold), None))
     rmses = [f["rmse"] for f in per_fold]
     median = float(np.median(rmses))
     if len(rmses) < 3:
@@ -212,7 +213,8 @@ def screen_candidate(handoff, data, cid, clock=None):
         "status": "ok", "family": family, "split": cand["split"], "cv": cand["cv"],
         "primary": split["primary"], "seed": cand["seed"], "n_trials": cand["n_trials"],
         "m": cand["m"], "mase_m": m,
-        "non_default_space": _non_default_space(spec, cand, seasonality),
+        "non_default_space": _non_default_space(spec, cand, seasonality,
+                                                bool(cols.cov)),
     }
     warn = {"search": Counter(), "default_reference": Counter(),
             "whole_window": Counter()}
@@ -245,21 +247,22 @@ def screen_candidate(handoff, data, cid, clock=None):
         if not ok:
             return _failed(entry, warn, "search",
                            f"all {len(scored)} settings failed; first: "
-                           f"fold {scored[0]['fold']}, {scored[0]['error']}", None)
+                           f"fold {scored[0]['fold']}, {scored[0]['error']}",
+                           scored[0]["traceback"])
         best = min(ok, key=lambda t: (t["mean_rmse"], t["trial"]))
     else:
         entry["search"], entry["spread"], entry["default_reference"] = None, None, None
         s = _score(family, default, seasonality, folds, cols, m, clock, warn["search"])
         if s["status"] == "failed":
             return _failed(entry, warn, "search",
-                           f"fold {s['fold']}, {s['error']}", None)
+                           f"fold {s['fold']}, {s['error']}", s["traceback"])
         best = {"trial": None, "params": default, **s}
 
     model = load_family_class(family)(params=best["params"], seasonality=seasonality)
     try:
         fit = fit_family(model, train, cols, clock, warn["whole_window"])
     except Exception as e:
-        return _failed(entry, warn, "whole_window", error_line(e), traceback.format_exc())
+        return _failed(entry, warn, "whole_window", error_line(e), portable_traceback(e))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         insample = compute_metrics(train[cols.y].to_numpy(dtype=float),

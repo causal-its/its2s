@@ -547,6 +547,16 @@ class TestSettings:
     def test_sub_periods(self, fitted, chosen, names):
         est = _est(fitted, sub_periods=chosen)
         assert [p["name"] for p in est.periods] == names
+        # Choosing periods after the fit is stamped: the ones left out are named
+        # in the record and in the report a reader may see without the record.
+        left_out = [n for n in ("early", "late") if n not in names]
+        assert list(est.periods_not_reported) == left_out
+        report = _read(est, REPORT_FILE)
+        if left_out:
+            assert (f"Declared at step 0, not reported in this run: {', '.join(left_out)}."
+                    in report)
+        else:
+            assert "not reported in this run" not in report
 
     def test_period_dates_are_inclusive(self, fitted):
         early = _est(fitted).periods[1]
