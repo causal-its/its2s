@@ -40,7 +40,7 @@ from .estimate_tables import (COUNTERFACTUAL_FILE, EXCESS_TABLE_FILE, counterfac
                               excess_table, to_csv_text)
 from .outputs.estimate_plot import (PLOT_FILE, STYLE_COLORS, STYLE_FONTS, STYLE_KEYS,
                                     counterfactual_figure, resolve_style)
-from .records import atomic_directory, record_json, stamped_on
+from .records import atomic_directory, is_one_directory_name, record_json, stamped_on
 
 FULL_WINDOW = "full_window"
 INTERVAL_TYPES = ("prediction", "confidence")
@@ -291,24 +291,17 @@ def _verify_fit(fit):
             f"This fit record is schema version {fit.schema_version}; this package "
             f"estimates from version {FIT_SCHEMA_VERSION}. Declare the design again "
             f"under a new label. {NOTHING}")
-    if fit.path is None:
-        raise EstimateError(
-            "This fit record was not read from disk, so there is no label directory "
-            f"to write the estimate under; read it with FitRecord.load. {NOTHING}")
 
 
 def _label_dir(fit):
-    """The directory holding 03_fit/, from where the fit record was read; not
-    the handoff's output_path, which may be relative to another directory."""
-    return os.path.dirname(os.path.dirname(os.path.abspath(fit.path)))
+    """The directory holding 03_fit/, from where the fit record was read."""
+    return fit.label_dir(EstimateError, NOTHING)
 
 
 def _run_dir(fit, run_label):
     """The run's directory; refused when run_label is not one plain directory
     name, or names a run that exists."""
-    seps = {os.sep, "/"} | ({os.altsep} if os.altsep else set())
-    if (not isinstance(run_label, str) or not run_label or run_label in (".", "..")
-            or any(s in run_label for s in seps)):
+    if not is_one_directory_name(run_label):
         raise EstimateError(
             f"run_label must be a non-empty string usable as one directory name (no "
             f"path separator, not '.' or '..'); got {run_label!r}. {NOTHING}")
@@ -483,7 +476,7 @@ def _provenance(fit, label_dir):
         "candidates": {"seal": cp["candidates"]["seal"],
                        "path": _under(label_dir, CandidatesRecord)},
         "check": {"seal": check.seal["digest"], "path": check.path},
-        "fit": {"seal": fit.seal["digest"], "path": os.path.abspath(fit.path)},
+        "fit": {"seal": fit.seal["digest"], "path": fit.path},
     }
 
 

@@ -372,7 +372,7 @@ def _minutes(start, end):
 def _refuse_rerun(existing, label):
     m = existing.multiplicity
     raise ScreeningError(
-        f"{label} was screened on {existing.sealed_at[:10]}: "
+        f"{label} was screened on {existing.sealed_at[:10]} UTC: "
         f"{m['n_candidates']} candidates, {m['n_fits']} fits, "
         f"{_count(_minutes(existing.screening_started_at, existing.sealed_at), 'minute')}. To "
         "recompute every candidate and check that each reproduces its sealed entry, "
@@ -434,7 +434,8 @@ def screen_models(declared, data, *, rerun=False):
     refuse_withheld([c["family"] for c in handoff["candidates"].values()], ScreeningError)
     fp = verify_data(handoff, data, ScreeningError)
 
-    target = os.path.join(handoff["output_path"], RECORD_DIR)
+    target = os.path.join(declared.label_dir(ScreeningError, "Nothing has been fit."),
+                          RECORD_DIR)
     existing = CandidatesRecord.load(target) if os.path.exists(target) else None
     if existing is not None and not rerun:
         _refuse_rerun(existing, label)

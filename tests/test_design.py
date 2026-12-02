@@ -7,6 +7,7 @@
 # Dependencies: pytest, numpy, pandas, its2s
 
 import json
+import os
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -153,6 +154,15 @@ class TestMisuse:
             Design(df, date_col="week", outcome_col="deaths", event_date=EVENT,
                    horizon=3, seed=42, output_dir="r", series_label="x",
                    covariate_cols="temp")
+
+    @pytest.mark.parametrize("label", ["v2/heat", "heat/2021", "../escaped", ".", "..",
+                                       os.path.abspath("elsewhere"), "a" + os.sep + "b"])
+    def test_series_label_must_be_one_directory_name(self, label):
+        # A label that nests, climbs out of output_dir or replaces it would
+        # put the analysis where the prior-check scan does not look.
+        with pytest.raises(ValueError, match="one directory name"):
+            Design(_frame(), date_col="week", outcome_col="deaths", event_date=EVENT,
+                   horizon=3, seed=42, output_dir="r", series_label=label)
 
     def test_data_is_copied(self):
         df = _frame()

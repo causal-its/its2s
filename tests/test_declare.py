@@ -137,7 +137,7 @@ class TestRefusal:
             _declare(_contract_example(_design(tmp=tmp_path)))
         msg = str(info.value)
         assert repr(LABEL) in msg
-        assert f"sealed on {record.declared_at[:10]}" in msg
+        assert f"sealed on {record.declared_at[:10]} UTC" in msg
         today = datetime.now().strftime("%Y%m%d")
         assert f"{LABEL}_{today}" in msg
         assert msg.endswith(CLOSING_LINE)
@@ -146,7 +146,7 @@ class TestRefusal:
     def test_existing_label_without_record_uses_directory_date(self, tmp_path):
         (tmp_path / LABEL).mkdir()
         os.utime(tmp_path / LABEL, (0, 86400 * 365))      # 1971-01-01
-        with pytest.raises(DesignError, match="sealed on 1971-01-01"):
+        with pytest.raises(DesignError, match="sealed on 1971-01-01 UTC"):
             _declare(_contract_example(_design(tmp=tmp_path)))
 
     def test_label_checked_before_validation(self, tmp_path):

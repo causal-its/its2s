@@ -302,6 +302,25 @@ class TestSavedModel:
             FitRecord.load(rec.path).model()
 
 
+    @pytest.mark.parametrize("name", [".DS_Store", "._level.json", "Thumbs.db"])
+    def test_operating_system_files_do_not_block_loading(self, checked, name):
+        # Opening the model folder in Finder or Explorer can leave such a file.
+        rec = _fit(checked, data=_frame())
+        model_dir = os.path.join(_target(checked), MODEL_DIR)
+        os.chmod(model_dir, 0o755)
+        open(os.path.join(model_dir, name), "w").close()
+        FitRecord.load(rec.path).model()
+
+    def test_an_added_file_alone_is_named_with_advice_to_delete_it(self, checked):
+        rec = _fit(checked, data=_frame())
+        model_dir = os.path.join(_target(checked), MODEL_DIR)
+        os.chmod(model_dir, 0o755)
+        open(os.path.join(model_dir, "extra.txt"), "w").close()
+        with pytest.raises(SealError, match="added: extra.txt") as e:
+            FitRecord.load(rec.path).model()
+        assert "delete them and load again" in str(e.value)
+        assert "new label" not in str(e.value)
+
 # ---------------------------------------------------------------------------
 # A second call on the same label
 # ---------------------------------------------------------------------------
@@ -313,7 +332,7 @@ class TestSecondCall:
         monkeypatch.setattr(final_fit, "load_family_class",
                             lambda name: (_ for _ in ()).throw(AssertionError("fit")))
         with pytest.raises(FitError, match=f"euromomo_heat2026 was fitted on "
-                           f"{rec.fitted_at[:10]}; its record is at {rec.path}"):
+                           f"{rec.fitted_at[:10]} UTC; its record is at {rec.path}"):
             _fit(checked, data=_frame())
 
     def test_rerun_that_reproduces_returns_the_sealed_record(self, checked):

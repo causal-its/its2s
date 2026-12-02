@@ -130,7 +130,7 @@ def _verify_check(check):
 
 def _refuse_rerun(existing, label):
     raise FitError(
-        f"{label} was fitted on {existing.fitted_at[:10]}; its record is at "
+        f"{label} was fitted on {existing.fitted_at[:10]} UTC; its record is at "
         f"{existing.path}, and FitRecord.load reads it with its model. To refit and "
         "check that the fit reproduces, call again with rerun=True. Nothing has been fit.")
 
@@ -179,9 +179,7 @@ def _record_fields(check, body, model, fp, sealed_at):
         "library_versions": _versions(getattr(body["model"], "_libraries", ())),
         "warnings": body["warnings"],
         "stamps": h["stamps"],
-        "provenance": {"check": {"seal": check.seal["digest"], "path": check.path
-                                 or os.path.join(h["output_path"], CheckRecord.RECORD_DIR,
-                                                 CheckRecord.RECORD_FILE)}},
+        "provenance": {"check": {"seal": check.seal["digest"], "path": check.path}},
         "saved_model": model,
         "data_fingerprint": fp,
     }
@@ -243,7 +241,7 @@ def fit_final_model(check, data, *, rerun=False):
     fp = verify_data(handoff, data, FitError)
     label = handoff["label"]
 
-    target = os.path.join(handoff["output_path"], RECORD_DIR)
+    target = os.path.join(check.label_dir(FitError, "Nothing has been fit."), RECORD_DIR)
     existing = FitRecord.load(target) if os.path.exists(target) else None
     if existing is not None and not rerun:
         _refuse_rerun(existing, label)

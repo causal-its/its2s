@@ -28,7 +28,7 @@ from .folds import cycles_seen, layout_folds, longest_cycle
 from .frequency import SeriesFrequency, resolve_frequency
 from .models.families import FAMILIES, arima_period, resolve_space
 from .origins import N_ORIGINS_RANGE, place_origins
-from .records import atomic_directory, record_json, stamped_on
+from .records import atomic_directory, is_one_directory_name, record_json, stamped_on
 from .seasonality import CYCLES, _sampling_interval, make_seasonality
 from .seeds import derive_seed
 from .outputs.design_plot import MAX_PLOTTED_COMBINATIONS, design_figure
@@ -218,6 +218,11 @@ class Design:
                             ("series_label", series_label)):
             if not isinstance(value, str) or not value:
                 raise TypeError(f"{name} must be a non-empty string; got {value!r}.")
+        if not is_one_directory_name(series_label):
+            raise ValueError(
+                "series_label must be usable as one directory name (no path separator, "
+                f"not '.' or '..'), so the analysis is written directly under "
+                f"output_dir; got {series_label!r}.")
         if covariate_cols is not None and (
                 isinstance(covariate_cols, str)
                 or not all(isinstance(c, str) for c in covariate_cols)):

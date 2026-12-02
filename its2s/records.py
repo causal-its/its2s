@@ -121,6 +121,9 @@ class SealedRecord:
         # path and the underscored fields are not record content.
         names = [f for f in cls.__dataclass_fields__
                  if f != "path" and not f.startswith("_")]
+        # Absolute from the moment the record is made or read, so a later
+        # change of working directory cannot point it somewhere else.
+        path = None if path is None else os.path.abspath(os.fspath(path))
         return cls(**{n: freeze(record[n]) for n in names}, path=path,
                    _json=json.dumps(record), **kept)
 
@@ -139,6 +142,26 @@ class SealedRecord:
             raise SealError(f"The {cls.KIND} record at {file} is not valid JSON ({e}); "
                             f"it has been edited since it was {cls.SEALED_WHEN}.") from None
         return cls.from_dict(record, path=file)
+
+    def label_dir(self, error, nothing):
+        """The label directory the next step works under: two levels above
+        the file this record was written to or read from. Never the
+        output_path typed at step 0, which a relative output_dir would make
+        depend on the working directory of each later call; this way the
+        single-use check and the rerun guards follow the results folder
+        wherever it is. Raises error when the record was not read from disk
+        or its file is no longer where it was read."""
+        name = type(self).__name__
+        if self.path is None:
+            raise error(
+                f"This {self.KIND} record was not read from disk, so there is no label "
+                f"directory to work under; read it with {name}.load. {nothing}")
+        if not os.path.isfile(self.path):
+            raise error(
+                f"The {self.KIND} record is no longer at {self.path}: the results "
+                f"folder was moved or deleted. Read it again from where it is now with "
+                f"{name}.load. {nothing}")
+        return os.path.dirname(os.path.dirname(self.path))
 
     def to_dict(self):
         """A fresh, mutable copy of the record as JSON values."""
@@ -174,16 +197,27 @@ def make_read_only(directory):
             os.chmod(os.path.join(root, name), 0o444)
 
 
+def is_one_directory_name(value):
+    """True when value can name one directory directly under another: a
+    non-empty string with no path separator that is not '.' or '..'. Labels
+    are held to this so a label cannot nest, escape output_dir, or replace it."""
+    seps = {os.sep, "/"} | ({os.altsep} if os.altsep else set())
+    return (isinstance(value, str) and bool(value) and value not in (".", "..")
+            and not any(s in value for s in seps))
+
+
 def stamped_on(record_file, key, directory):
-    """The date a step's existing output was made: the date part of the
-    record's own timestamp under key, else the directory's modification
-    time when the record cannot be read."""
+    """The UTC date a step's existing output was made, labelled as UTC: the
+    date part of the record's own timestamp under key, else the directory's
+    modification time when the record cannot be read. Every record stamps
+    UTC, so west of Greenwich an evening run carries tomorrow's date."""
     try:
         with open(record_file, encoding="utf-8") as fh:
-            return json.load(fh)[key][:10]
+            day = json.load(fh)[key][:10]
     except (OSError, ValueError, KeyError, TypeError):
         mtime = os.path.getmtime(directory)
-        return datetime.fromtimestamp(mtime, tz=timezone.utc).date().isoformat()
+        day = datetime.fromtimestamp(mtime, tz=timezone.utc).date().isoformat()
+    return f"{day} UTC"
 
 
 def _deep_merge(base: dict, override: dict) -> dict:

@@ -22,8 +22,6 @@ import numpy as np
 import pandas as pd
 
 from . import __version__
-from .candidates_record import RECORD_DIR as CANDIDATES_DIR
-from .candidates_record import RECORD_FILE as CANDIDATES_FILE
 from .candidates_record import SCHEMA_VERSION as CANDIDATES_SCHEMA_VERSION
 from .candidates_record import CandidatesRecord
 from .check_record import RECORD_DIR, REPORT_FILE, CheckRecord, build_record
@@ -312,7 +310,7 @@ def _read_json(path):
 
 def _refuse_spent(target, label):
     rec = _read_json(os.path.join(target, CheckRecord.RECORD_FILE)) or {}
-    when = (rec.get("checked_at") or "an unknown date")[:10]
+    when = f"{rec['checked_at'][:10]} UTC" if rec.get("checked_at") else "an unknown date"
     raise CheckError(
         f"The test window of {label} was spent on {when} by "
         f"{rec.get('candidate_id', 'an unreadable record')}, verdict "
@@ -326,11 +324,11 @@ def _pre_event_fingerprint(handoff, data):
                        handoff["question"]["event_date"])
 
 
-def _prior_checks(output_path, digest):
+def _prior_checks(label_dir, digest):
     """Every check record under the same output directory whose pre-event
     fingerprint matches. A record with a broken seal is still counted, and
     named as such: it is still evidence that the test window was seen."""
-    output_dir = os.path.dirname(output_path) or "."
+    output_dir = os.path.dirname(label_dir)
     found, unreadable = [], []
     if not os.path.isdir(output_dir):
         return found, unreadable
@@ -380,12 +378,11 @@ def _warn_prior(found, unreadable):
 # The public step
 # ---------------------------------------------------------------------------
 
-def _record_fields(candidates, cid, rationale, body, fp, pre_fp, prior, unreadable,
-                   checked_at, sealed_at):
+def _record_fields(candidates, label_dir, cid, rationale, body, fp, pre_fp, prior,
+                   unreadable, checked_at, sealed_at):
     rec = candidates.to_dict()
     h = rec["handoff"]
     c = h["candidates"][cid]
-    out = h["output_path"]
     return {
         "package_version": __version__,
         "checked_at": checked_at,
@@ -410,10 +407,8 @@ def _record_fields(candidates, cid, rationale, body, fp, pre_fp, prior, unreadab
         "test_window_spent": True,
         "provenance": {
             "design": {"seal": rec["design"]["seal"]["digest"],
-                       "path": os.path.join(out, DESIGN_DIR, DESIGN_FILE)},
-            "candidates": {"seal": rec["seal"]["digest"],
-                           "path": candidates.path
-                           or os.path.join(out, CANDIDATES_DIR, CANDIDATES_FILE)},
+                       "path": os.path.join(label_dir, DESIGN_DIR, DESIGN_FILE)},
+            "candidates": {"seal": rec["seal"]["digest"], "path": candidates.path},
         },
         "data_fingerprint": fp,
         "pre_event_fingerprint": pre_fp,
@@ -474,18 +469,19 @@ def check_selected_model(candidates, candidate_id, data, *, rationale=None,
     thresholds = resolve_thresholds(handoff["criteria"], overrides)
 
     label = candidates.design["label"]
-    target = os.path.join(handoff["output_path"], RECORD_DIR)
+    label_dir = candidates.label_dir(CheckError, "Nothing has been fit.")
+    target = os.path.join(label_dir, RECORD_DIR)
     if os.path.exists(target):
         _refuse_spent(target, label)
 
     pre_fp = _pre_event_fingerprint(handoff, data)
-    prior, unreadable = _prior_checks(handoff["output_path"], pre_fp["digest"])
+    prior, unreadable = _prior_checks(label_dir, pre_fp["digest"])
     _warn_prior(prior, unreadable)
 
     checked_at = utc_now()
     body = check(handoff, data, candidate_id, thresholds)
-    fields = _record_fields(candidates, candidate_id, rationale, body, fp, pre_fp, prior,
-                            unreadable, checked_at, utc_now())
+    fields = _record_fields(candidates, label_dir, candidate_id, rationale, body, fp,
+                            pre_fp, prior, unreadable, checked_at, utc_now())
     record = build_record(fields, handoff)
     result = CheckRecord.from_dict(record)
     report = result.report()

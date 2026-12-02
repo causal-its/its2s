@@ -40,6 +40,19 @@ def model_files(directory):
     return dict(sorted(out.items()))
 
 
+# Files an operating system writes into a folder it only displayed. They are
+# not part of any saved model, so an unsealed one is not a sign of tampering.
+_OS_METADATA_FILES = {"Thumbs.db", "desktop.ini"}
+
+
+def _os_metadata(rel_path):
+    """True for an unsealed file that only the operating system would have
+    written: any name starting with a dot (Finder's .DS_Store, AppleDouble
+    ._ files) or one of the Windows names above."""
+    name = rel_path.rsplit("/", 1)[-1]
+    return name.startswith(".") or name in _OS_METADATA_FILES
+
+
 def build_handoff(check_handoff, body, model):
     """Select what step 4 reads: everything the check carried forward, the
     span the model was fit on, and where the model is."""
@@ -135,15 +148,21 @@ class FitRecord(SealedRecord):
         found = model_files(directory) if os.path.isdir(directory) else {}
         changed = sorted(n for n in sealed if n in found and found[n] != sealed[n])
         missing = sorted(set(sealed) - set(found))
-        extra = sorted(set(found) - set(sealed))
+        extra = sorted(n for n in set(found) - set(sealed) if not _os_metadata(n))
         if changed or missing or extra:
             what = "; ".join(f"{kind}: {', '.join(names)}" for kind, names in
                              (("changed", changed), ("missing", missing), ("added", extra))
                              if names)
+            if changed or missing:
+                why = ("It has been changed since it was fitted, so it is not the model "
+                       f"that was sealed. {self.REDO}")
+            else:
+                # Every sealed file is intact; something was put beside them.
+                why = ("Every sealed file is intact, but the folder holds files the fit "
+                       "did not write. If you added them, delete them and load again.")
             raise SealError(
                 f"The saved model at {directory} does not match the fit record ({what}). "
-                "It has been changed since it was fitted, so it is not the model that "
-                f"was sealed. {self.REDO}")
+                + why)
 
     def model(self):
         """The fitted model.

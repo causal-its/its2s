@@ -246,11 +246,12 @@ class TestRefusals:
 class TestRunLabel:
 
     def test_an_existing_run_label_is_refused_before_the_data_is_read(self, fitted):
-        _est(fitted)
+        first = _est(fitted)
         with pytest.raises(EstimateError) as e:
             _est(fitted, data=Sentinel())
-        today = f"{date.today():%Y-%m-%d}"
-        assert f"estimated on {today}" in str(e.value)
+        # The record stamps UTC and the message says so; the local date
+        # differs from it in the evening west of Greenwich.
+        assert f"estimated on {first.estimated_at[:10]} UTC" in str(e.value)
         assert f"'main_{date.today():%Y%m%d}'" in str(e.value)
 
     def test_a_second_run_label_leaves_the_first_untouched(self, fitted):

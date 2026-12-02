@@ -319,7 +319,7 @@ class TestSingleUse:
         monkeypatch.setattr(check_module, "load_family_class", refuse)
         for cid in (SP1, SP2):
             with pytest.raises(CheckError, match=(
-                    f"spent on {first.checked_at[:10]} by {SP1}, verdict {verdict}")):
+                    f"spent on {first.checked_at[:10]} UTC by {SP1}, verdict {verdict}")):
                 check_selected_model(screened, cid, data=_frame())
         assert open(first.path).read() == before
 

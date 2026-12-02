@@ -243,7 +243,7 @@ class TestRerun:
         with pytest.raises(ScreeningError) as e:
             screen_models(declared, data=_frame())
         msg = str(e.value)
-        assert f"was screened on {cands.sealed_at[:10]}" in msg
+        assert f"was screened on {cands.sealed_at[:10]} UTC" in msg
         assert f"4 candidates, {cands.multiplicity['n_fits']} fits" in msg
         assert re.search(r"\d+ minutes?\.", msg)
         assert "rerun=True" in msg and "Nothing has been fit." in msg
