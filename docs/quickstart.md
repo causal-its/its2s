@@ -23,9 +23,16 @@ about 15 percent to the last three weeks, the "event". It then runs all five ste
 It takes a few minutes, most of it in step 4's bootstrap.
 
 ```python
+import logging
+
+import cmdstanpy
 import numpy as np
 import pandas as pd
 import its2s
+
+# Prophet's fitting library logs two lines per fit; keep only its warnings.
+# get_logger() runs its one-time setup now, which would otherwise reset the level.
+cmdstanpy.utils.get_logger().setLevel(logging.WARNING)
 
 # Five years of weekly counts with an annual cycle; the last three weeks are
 # raised by about 15 percent.
@@ -92,6 +99,13 @@ Every step prints a report and writes its record under `results/quickstart/`. Th
   criteria S1 to S5. It is **not a ranking**: the package never picks a winner. You
   read the index and hand one `candidate_id` to step 2. See
   [Screening and the check](model_selection.md).
+
+  In this example the one candidate fails S3: when we ran it, its cross-validation
+  error was about 2.8 times its error on the training data it was fit to, above the
+  threshold of 2.0. That is typical of `prophet_xgb`, which fits its own training
+  data far more closely than it forecasts. The screening criteria inform your choice
+  and block nothing, so the run goes on to step 2, whose check is the one that can
+  end the analysis. Here it passes.
 - **Step 2** prints PASS or FAIL against the check criteria C1 to C3. After it the
   test window is spent: a second check under the same `series_label` is refused. See
   [Reading the check](diagnostics.md).

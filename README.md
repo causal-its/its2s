@@ -7,6 +7,25 @@ steps: declare and seal the design, screen candidate models on training data, ch
 one chosen model once against held-back test data, refit it, and estimate the excess.
 Documentation, tutorials and reference material are on the [its2s website](https://itslab.io).
 
+> **Preview.** This branch is a preview of the five-call workflow. The website
+> (itslab.io) still describes the previous version, whose calls no longer exist here.
+> Until the site is updated, read the documentation in this branch:
+>
+> - [Setup](docs/installation.md): install this branch into a Python environment.
+> - [Quick Start](docs/quickstart.md): the five calls on simulated data.
+> - [Full workflow notebook](understanding_its2s/step6_full_workflow.ipynb): the same,
+>   step by step. To run it, clone the repository; it reads
+>   `understanding_its2s/data/dummy_data.csv`.
+> - The guide pages in [docs/](docs/): declaring the design, screening and the
+>   check, reading the check, and every output file.
+> - API reference: every public call's docstring, e.g. `help(its2s.declare_design)`.
+>
+> The notebooks in `case_studies/` have not been updated to the five-call workflow
+> yet and will fail; do not run them.
+>
+> Some formatting on these pages (notes, warnings, tabs) is meant for the website and
+> shows as plain indented text on GitHub.
+
 ## Documentation
 
 - **[Setup](https://itslab.io/installation/)**: install the package into a Python environment.
