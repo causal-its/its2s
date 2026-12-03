@@ -101,8 +101,8 @@ Every step prints a report and writes its record under `results/quickstart/`. Th
   [Screening and the check](model_selection.md).
 
   In this example the one candidate fails S3: when we ran it, its cross-validation
-  error was about 2.8 times its error on the training data it was fit to, above the
-  threshold of 2.0. That is typical of `prophet_xgb`, which fits its own training
+  error was nearly three times its error on the training data it was fit to, above
+  the threshold of 2.0. That is typical of `prophet_xgb`, which fits its own training
   data far more closely than it forecasts. The screening criteria inform your choice
   and block nothing, so the run goes on to step 2, whose check is the one that can
   end the analysis. Here it passes.
